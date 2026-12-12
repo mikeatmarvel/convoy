@@ -7,7 +7,7 @@ Your people and your cars on one map, in the car (Android Automotive OS, Google 
 ```
 convoy/
 ├── automotive/   AAOS car app (Kotlin, Car App Library + MapLibre). No login in the car.
-├── app/          iPhone app with Apple Maps, plus a web app without a map (Flutter). Android is deferred.
+├── app/          Flutter: iPhone app (Apple Maps) and web app (MapLibre). Android is deferred.
 ├── design/       Design system tokens and brand book
 └── firebase/     Realtime Database rules + Cloud Functions (shared by both)
 ```
@@ -61,7 +61,7 @@ Database rules can't loop over circles, so the Cloud Functions keep `visibleTo` 
    flutterfire configure      # replaces lib/firebase_options.dart
    ```
    - Merge `platform_setup/Info.plist.additions.xml` into the iOS `Info.plist` and apply `Podfile.additions.rb`.
-   - **Maps:** the iPhone uses Apple Maps (MapKit), with no key or account needed. The web app has no map: it's for claiming cars from the QR link, managing circles and seeing everyone's status.
+   - **Maps:** no keys needed. The iPhone uses Apple Maps (MapKit). The web app uses MapLibre GL JS with OpenFreeMap tiles, the same basemap as the car, loaded from jsDelivr at runtime, so `web/index.html` needs no changes.
    - **Android (later):** run `flutter create . --platforms=android` and merge `platform_setup/AndroidManifest.additions.xml`. It builds, but shows no map until a map is chosen for Android.
    - iOS push: upload an APNs key in Firebase. Web push: paste the VAPID key into `lib/services/push.dart`.
 3. **Backend + web hosting**
@@ -78,5 +78,5 @@ Database rules can't loop over circles, so the Cloud Functions keep `visibleTo` 
 - **Web shares only while the tab is open.** Browsers don't allow background location, and the consent sheet says so.
 - **App store review.** Apple and Google both look closely at "Always" location. The in-app consent sheet, the per-circle opt-in and the permission strings are written for that review. You'll still need a privacy policy and Google Play's background-location declaration video.
 - **Cost.** Each person or car position write runs one place-check function. That's fine at family scale. At larger scale, batch it, or move the geofence checks onto the devices.
-- **Maps.** The car uses MapLibre with OpenFreeMap tiles (Car App Library templates can't host Google Maps, and it needs no key). The iPhone uses Apple Maps, with pins drawn as images in the design system's style. `apple_maps_flutter` shows those images at 1x, so pins can look slightly soft on Retina screens; `mapkit_flutter` (iOS 17+) is the newer alternative if that matters.
+- **Maps.** The car uses MapLibre with OpenFreeMap tiles (Car App Library templates can't host Google Maps, and it needs no key). The iPhone uses Apple Maps, with pins drawn as images in the design system's style. The web uses MapLibre GL JS through Dart JS interop (no Flutter map plugin), so nothing map-related is added to the iPhone build. `apple_maps_flutter` shows those images at 1x, so pins can look slightly soft on Retina screens; `mapkit_flutter` (iOS 17+) is the newer alternative if that matters.
 - **Not compiled here.** Google Maven and pub.dev weren't reachable from the environment this was written in. The Functions code and rules passed syntax checks. Expect a few small fixes on the first `flutter pub get` or Gradle sync. Run `flutter pub upgrade --major-versions` to pick up the newest packages.

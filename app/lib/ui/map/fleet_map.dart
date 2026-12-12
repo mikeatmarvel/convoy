@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../../state/models.dart';
 import 'apple_fleet_map.dart';
+import 'web_fleet_map_stub.dart' if (dart.library.js_interop) 'web_fleet_map.dart';
 
-/// The phone map: Apple Maps (MapKit) on iPhone.
-/// Android is deferred, and the web app manages circles and cars without a map.
-/// The car (AAOS) keeps its own MapLibre renderer.
+/// The map, per surface:
+///  - iPhone → Apple Maps (MapKit)
+///  - web → MapLibre GL JS + OpenFreeMap, loaded only in the web build
+///  - Android → deferred (placeholder)
+/// The car (AAOS) has its own MapLibre renderer.
 class FleetMap extends StatefulWidget {
   const FleetMap({
     super.key,
@@ -54,12 +57,13 @@ class FleetMapState extends State<FleetMap> implements FleetMapHandle {
 
   @override
   Widget build(BuildContext context) {
-    final isIPhone = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    return isIPhone ? AppleFleetMap(key: _inner, config: widget) : _NoMap(key: _inner);
+    if (kIsWeb) return WebFleetMap(key: _inner, config: widget);
+    if (defaultTargetPlatform == TargetPlatform.iOS) return AppleFleetMap(key: _inner, config: widget);
+    return _NoMap(key: _inner);
   }
 }
 
-/// Shown where there's no map yet (web, Android): the people sheet still lists everyone.
+/// Shown where there's no map yet (Android): the people sheet still lists everyone.
 class _NoMap extends StatefulWidget {
   const _NoMap({super.key});
   @override
@@ -86,10 +90,10 @@ class _NoMapState extends State<_NoMap> implements FleetMapHandle {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.map_outlined, size: 48, color: scheme.onSurfaceVariant),
             const SizedBox(height: 12),
-            Text('The map is in the Convoy iPhone app',
+            Text('The map is on iPhone and the web for now',
                 style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
             const SizedBox(height: 4),
-            Text('Here you can add cars, manage circles and see everyone\'s status below.',
+            Text('You can still add cars, manage circles and see everyone\'s status below.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                 textAlign: TextAlign.center),
           ]),

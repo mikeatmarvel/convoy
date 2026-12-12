@@ -7,7 +7,7 @@ import 'fleet_map.dart';
 import 'pin_icons.dart';
 
 /// Apple Maps (MapKit) on iPhone. No API key; follows the system's light/dark mode.
-/// The map only shows on iPhone; Android is deferred and the web app has no map.
+/// Web uses MapLibre (web_fleet_map.dart); Android is deferred.
 class AppleFleetMap extends StatefulWidget {
   const AppleFleetMap({super.key, required this.config});
   final FleetMap config;
