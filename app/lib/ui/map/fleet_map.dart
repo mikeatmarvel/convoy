@@ -1,0 +1,108 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../state/models.dart';
+import 'apple_fleet_map.dart';
+import 'google_fleet_map.dart';
+
+/// The phone map. Each platform gets its native map:
+///  - iPhone → Apple Maps (MapKit)
+///  - Android and web → Google Maps
+/// The car (AAOS) keeps its own MapLibre renderer.
+class FleetMap extends StatefulWidget {
+  const FleetMap({
+    super.key,
+    required this.pins,
+    required this.places,
+    this.onPinTap,
+    this.onLongPress,
+    this.bottomPadding = 0,
+  });
+
+  final List<Pin> pins;
+  final List<Place> places;
+  final void Function(String pinId)? onPinTap;
+  final void Function(GeoPoint at)? onLongPress;
+
+  /// Height of the people sheet covering the bottom of the map.
+  final double bottomPadding;
+
+  @override
+  State<FleetMap> createState() => FleetMapState();
+}
+
+/// What the home screen can ask any map implementation to do.
+abstract class FleetMapHandle {
+  Future<void> fitAll();
+  void follow(String pinId);
+  GeoPoint? center();
+}
+
+class FleetMapState extends State<FleetMap> implements FleetMapHandle {
+  final _inner = GlobalKey();
+
+  FleetMapHandle? get _impl => _inner.currentState as FleetMapHandle?;
+
+  @override
+  Future<void> fitAll() async => _impl?.fitAll();
+
+  @override
+  void follow(String pinId) => _impl?.follow(pinId);
+
+  @override
+  GeoPoint? center() => _impl?.center();
+
+  @override
+  Widget build(BuildContext context) {
+    final useApple = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    return useApple
+        ? AppleFleetMap(key: _inner, config: widget)
+        : GoogleFleetMap(key: _inner, config: widget);
+  }
+}
+
+/// Default camera before any pin has a fix (Detroit).
+const kDefaultCenter = GeoPoint(42.3314, -83.0458);
+const kDefaultZoom = 9.0;
+const kFollowZoom = 15.5;
+
+/// Top inset for the switcher row and banner over the map.
+const kTopOverlay = 140.0;
+
+/// Center and zoom that fit [points] inside [size] minus the given insets
+/// (Web Mercator, 256-px tiles — the zoom scale Google and Apple Maps plugins share).
+({GeoPoint center, double zoom}) fitCamera(
+  List<GeoPoint> points,
+  Size size, {
+  double top = kTopOverlay,
+  double bottom = 0,
+  double side = 48,
+  double maxZoom = 16,
+}) {
+  double x(double lng) => (lng + 180) / 360;
+  double y(double lat) {
+    final s = math.sin(lat * math.pi / 180).clamp(-0.9999, 0.9999);
+    return 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi);
+  }
+
+  double lngOf(double x) => x * 360 - 180;
+  double latOf(double y) => 90 - 360 * math.atan(math.exp((y - 0.5) * 2 * math.pi)) / math.pi;
+
+  final xs = points.map((p) => x(p.lng)).toList();
+  final ys = points.map((p) => y(p.lat)).toList();
+  final minX = xs.reduce(math.min), maxX = xs.reduce(math.max);
+  final minY = ys.reduce(math.min), maxY = ys.reduce(math.max);
+
+  final availW = math.max(64.0, size.width - side * 2);
+  final availH = math.max(64.0, size.height - top - bottom - 48);
+  final spanX = math.max(maxX - minX, 1e-9), spanY = math.max(maxY - minY, 1e-9);
+  final zoom = math.min(maxZoom, math.min(math.log(availW / (spanX * 256)) / math.ln2, math.log(availH / (spanY * 256)) / math.ln2));
+
+  // Shift the camera so the points sit centered in the area the sheet doesn't cover.
+  final worldPx = 256 * math.pow(2, zoom);
+  final cx = (minX + maxX) / 2;
+  final cy = (minY + maxY) / 2 + ((bottom - top) / 2) / worldPx;
+  return (center: GeoPoint(latOf(cy), lngOf(cx)), zoom: zoom);
+}

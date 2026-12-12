@@ -10,8 +10,10 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # Open-source maps (MapLibre native on iOS/Android, maplibre-gl-js on web) + OpenFreeMap tiles
-  maplibre_gl: ^0.28.0
+  # Native maps: Google Maps on Android and web, Apple Maps (MapKit) on iPhone.
+  # (The AAOS car app uses MapLibre separately.)
+  google_maps_flutter: ^2.13.0
+  apple_maps_flutter: ^1.3.0
 
   # Design system font (Plus Jakarta Sans)
   google_fonts: ^6.2.1

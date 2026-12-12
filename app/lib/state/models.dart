@@ -2,6 +2,13 @@ import 'dart:math' as math;
 
 enum PinKind { person, car }
 
+/// A map-library-neutral coordinate (Google, Apple and MapLibre each have their own LatLng).
+class GeoPoint {
+  const GeoPoint(this.lat, this.lng);
+  final double lat;
+  final double lng;
+}
+
 /// Anything with a live position on the map: a circle member's phone or a car.
 class Pin {
   Pin({

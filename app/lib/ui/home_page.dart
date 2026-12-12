@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../main.dart' show pendingCarCode;
 import '../services/location_sharing.dart';
@@ -8,7 +7,7 @@ import '../state/models.dart';
 import 'activity_page.dart';
 import 'add_car_page.dart';
 import 'circle_page.dart';
-import 'fleet_map.dart';
+import 'map/fleet_map.dart';
 import 'onboarding_pages.dart';
 import 'sharing_consent.dart';
 import 'theme.dart';
@@ -148,7 +147,7 @@ class _HomePageState extends State<HomePage> {
               subtitle: const Text('Or long-press anywhere on the map'),
               onTap: () async {
                 Navigator.pop(ctx);
-                final c = await _mapKey.currentState?.center();
+                final c = _mapKey.currentState?.center();
                 if (c != null) _addPlace(c);
               },
             ),
@@ -183,7 +182,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _addPlace(LatLng at) async {
+  Future<void> _addPlace(GeoPoint at) async {
     final circle = _state.selectedCircle;
     if (circle == null) return;
     final name = TextEditingController();
@@ -209,7 +208,7 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (ok == true && name.text.trim().isNotEmpty) {
-      await _state.addPlace(circle.id, name.text.trim(), at.latitude, at.longitude, radius);
+      await _state.addPlace(circle.id, name.text.trim(), at.lat, at.lng, radius);
     }
   }
 }

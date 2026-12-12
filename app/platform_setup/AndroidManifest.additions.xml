@@ -10,4 +10,8 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 <uses-permission android:name="android.permission.CAMERA" />
 
+<!-- Inside <application>: Google Maps key (Google Cloud → Maps SDK for Android; restrict it to
+     com.marvelapps.convoy + your signing SHA-1). -->
+<meta-data android:name="com.google.android.geo.API_KEY" android:value="YOUR_ANDROID_MAPS_KEY" />
+
 <!-- Also in android/app/build.gradle(.kts):  minSdk = 23 -->
