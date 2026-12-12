@@ -109,13 +109,19 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
         vehicles.forEach { v ->
-            val title = if (v.isThisCar) "${v.name} (${carContext.getString(R.string.this_car)})" else v.name
-            val tint = when {
-                v.isThisCar -> CarColor.BLUE
-                v.isPerson -> CarColor.createCustom(0xFF7B1FA2.toInt(), 0xFFCE93D8.toInt())
-                v.isMoving(now) -> CarColor.GREEN
-                else -> CarColor.createCustom(0xFFF29900.toInt(), 0xFFFDD663.toInt())
+            val title = when {
+                v.isThisCar -> "${v.name} (${carContext.getString(R.string.this_car)})"
+                v.isOwnerPhone -> "${v.name} (you)"
+                else -> v.name
             }
+            // Design system pin colours (same in both themes)
+            val pin = when {
+                v.isOwnerPhone -> ConvoyTokens.PIN_ME
+                v.isPerson -> ConvoyTokens.PIN_PERSON
+                v.isMoving(now) -> ConvoyTokens.PIN_CAR_MOVING
+                else -> ConvoyTokens.PIN_CAR_PARKED
+            }
+            val tint = CarColor.createCustom(pin, pin)
             list.addItem(
                 Row.Builder()
                     .setTitle(title)

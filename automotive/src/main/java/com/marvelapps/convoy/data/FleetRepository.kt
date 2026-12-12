@@ -103,7 +103,7 @@ object FleetRepository {
         ownerCarIds = emptySet()
         circleCarIds = emptySet()
         if (owner == null) {
-            syncPeople(emptyMap())
+            syncPeople(emptyMap(), emptySet())
             refreshCars()
             return
         }
@@ -116,17 +116,21 @@ object FleetRepository {
         // own phone if they share), plus cars other members added to those circles.
         visibleSub = db.getReference("visibleTo/$owner").listen { snap ->
             val people = mutableMapOf<String, String>()
+            val ownerPhones = mutableSetOf<String>()
             val cars = mutableSetOf<String>()
             snap.children.forEach { c ->
                 val id = c.key ?: return@forEach
                 when (c.child("t").getValue(String::class.java)) {
-                    "p" -> people[id] = c.child("name").getValue(String::class.java) ?: "Member"
+                    "p" -> {
+                        people[id] = c.child("name").getValue(String::class.java) ?: "Member"
+                        if (c.child("self").getValue(Boolean::class.java) == true) ownerPhones += id
+                    }
                     "c" -> cars += id
                 }
             }
             circleCarIds = cars
             refreshCars()
-            syncPeople(people)
+            syncPeople(people, ownerPhones)
         }
     }
 
@@ -143,13 +147,13 @@ object FleetRepository {
         (ids - carSubs.keys).forEach { watchCar(it) }
     }
 
-    private fun syncPeople(people: Map<String, String>) {
+    private fun syncPeople(people: Map<String, String>, ownerPhones: Set<String>) {
         (personSubs.keys - people.keys).forEach { gone ->
             personSubs.remove(gone)?.remove()
             _vehicles.update { it - gone }
         }
         people.forEach { (id, name) ->
-            updateVehicle(id) { it.copy(name = name, isPerson = true) }
+            updateVehicle(id) { it.copy(name = name, isPerson = true, isOwnerPhone = id in ownerPhones) }
             if (personSubs.containsKey(id)) return@forEach
             personSubs[id] = db.getReference("presence/$id").listen { s ->
                 if (!s.exists()) {

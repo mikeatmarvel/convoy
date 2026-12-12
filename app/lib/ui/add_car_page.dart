@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../state/app_state.dart';
+import 'theme.dart';
 
 Future<void> openAddCar(BuildContext context, {String? code}) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => AddCarPage(initialCode: code)));
@@ -78,7 +79,7 @@ class _AddCarPageState extends State<AddCarPage> {
         const SizedBox(height: 16),
         if (_scanning)
           ClipRRect(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(Radii.md),
             child: SizedBox(
               height: 280,
               child: MobileScanner(
@@ -103,7 +104,7 @@ class _AddCarPageState extends State<AddCarPage> {
           TextField(
             controller: _code,
             textCapitalization: TextCapitalization.characters,
-            style: const TextStyle(fontSize: 22, letterSpacing: 3, fontFamily: 'monospace'),
+            style: codeStyle(context),
             decoration: const InputDecoration(labelText: 'Code on the car', hintText: 'ABCD-EFGH', border: OutlineInputBorder()),
           ),
           if (!kIsWeb)

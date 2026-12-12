@@ -15,6 +15,8 @@ data class Vehicle(
     val isThisCar: Boolean = false,
     /** A circle member's phone (from the Flutter app) rather than a car. */
     val isPerson: Boolean = false,
+    /** The car owner's own phone (shown as "you", in pin-me purple). */
+    val isOwnerPhone: Boolean = false,
     val battery: Int? = null,
 ) {
     val hasFix: Boolean get() = lat != null && lng != null

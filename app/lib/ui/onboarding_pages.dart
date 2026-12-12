@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../state/app_state.dart';
 import 'sharing_consent.dart';
+import 'theme.dart';
 
 class NamePage extends StatefulWidget {
   const NamePage({super.key});
@@ -105,7 +106,7 @@ Future<void> showInviteCode(BuildContext context, String circleName, String code
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('Have them install Convoy, sign in, and tap "I have an invite code".'),
         const SizedBox(height: 16),
-        SelectableText(code, style: Theme.of(ctx).textTheme.displaySmall?.copyWith(letterSpacing: 6, fontWeight: FontWeight.bold)),
+        SelectableText(code, style: codeStyle(ctx)),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
     ),

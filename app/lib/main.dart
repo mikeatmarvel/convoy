@@ -9,6 +9,7 @@ import 'state/app_state.dart';
 import 'ui/home_page.dart';
 import 'ui/onboarding_pages.dart';
 import 'ui/sign_in_page.dart';
+import 'ui/theme.dart';
 
 /// Car pairing code from a scanned QR opened in the browser: https://host/c/ABCD2345
 String? pendingCarCode;
@@ -43,8 +44,8 @@ class ConvoyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Convoy',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1A73E8), useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF1A73E8), brightness: Brightness.dark, useMaterial3: true),
+      theme: convoyTheme(Brightness.light),
+      darkTheme: convoyTheme(Brightness.dark),
       home: const _Root(),
     );
   }

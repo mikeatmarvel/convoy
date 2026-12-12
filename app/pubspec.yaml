@@ -13,6 +13,9 @@ dependencies:
   # Open-source maps (MapLibre native on iOS/Android, maplibre-gl-js on web) + OpenFreeMap tiles
   maplibre_gl: ^0.28.0
 
+  # Design system font (Plus Jakarta Sans)
+  google_fonts: ^6.2.1
+
   # Same Firebase project as the car app
   firebase_core: ^4.0.0
   firebase_auth: ^6.0.0

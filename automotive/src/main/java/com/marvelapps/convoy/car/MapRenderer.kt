@@ -1,7 +1,6 @@
 package com.marvelapps.convoy.car
 
 import android.app.Presentation
-import android.graphics.Color
 import android.graphics.Point
 import android.graphics.PointF
 import android.graphics.Rect
@@ -221,10 +220,10 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         s.addSource(GeoJsonSource(SOURCE))
 
         val color = Expression.switchCase(
-            Expression.toBool(Expression.get("self")), Expression.color(Color.parseColor("#1A73E8")),
-            Expression.toBool(Expression.get("person")), Expression.color(Color.parseColor("#7B1FA2")),
-            Expression.toBool(Expression.get("moving")), Expression.color(Color.parseColor("#1E8E3E")),
-            Expression.color(Color.parseColor("#F29900")),
+            Expression.toBool(Expression.get("ownerPhone")), Expression.color(ConvoyTokens.PIN_ME),
+            Expression.toBool(Expression.get("person")), Expression.color(ConvoyTokens.PIN_PERSON),
+            Expression.toBool(Expression.get("moving")), Expression.color(ConvoyTokens.PIN_CAR_MOVING),
+            Expression.color(ConvoyTokens.PIN_CAR_PARKED),
         )
 
         s.addLayer(
@@ -235,7 +234,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         s.addLayer(
             CircleLayer(LAYER_DOT, SOURCE).withProperties(
                 circleRadius(11f), circleColor(color),
-                circleStrokeColor(Color.WHITE), circleStrokeWidth(3f),
+                circleStrokeColor(ConvoyTokens.PIN_RING), circleStrokeWidth(3f),
             )
         )
         s.addLayer(
@@ -245,8 +244,8 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
                 textSize(18f),
                 textOffset(arrayOf(0f, 1.5f)),
                 textAnchor(Property.TEXT_ANCHOR_TOP),
-                textColor(if (styleIsDark) Color.WHITE else Color.parseColor("#202124")),
-                textHaloColor(if (styleIsDark) Color.BLACK else Color.WHITE),
+                textColor(if (styleIsDark) ConvoyTokens.INK_DARK else ConvoyTokens.INK_LIGHT),
+                textHaloColor(if (styleIsDark) ConvoyTokens.SURFACE_DARK else ConvoyTokens.SURFACE_LIGHT),
                 textHaloWidth(2f),
                 textAllowOverlap(true),
                 textIgnorePlacement(true),
@@ -260,8 +259,9 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         val features = vehicles.filter { it.hasFix }.map { v ->
             Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(v.lng!!, v.lat!!)).apply {
                 addStringProperty("id", v.id)
-                addStringProperty("name", v.name)
+                addStringProperty("name", if (v.isThisCar) "This car" else v.name)
                 addBooleanProperty("self", v.isThisCar)
+                addBooleanProperty("ownerPhone", v.isOwnerPhone)
                 addBooleanProperty("person", v.isPerson)
                 addBooleanProperty("moving", v.isMoving(now))
             }

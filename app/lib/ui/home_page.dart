@@ -11,6 +11,7 @@ import 'circle_page.dart';
 import 'fleet_map.dart';
 import 'onboarding_pages.dart';
 import 'sharing_consent.dart';
+import 'theme.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -73,8 +74,8 @@ class _HomePageState extends State<HomePage> {
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Material(
-                        color: Theme.of(context).colorScheme.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(14),
+                        color: ConvoyColors.of(context).pausedBg,
+                        borderRadius: BorderRadius.circular(Radii.md),
                         child: ListTile(
                           dense: true,
                           leading: const Icon(Icons.location_off_outlined),
@@ -282,7 +283,7 @@ class _PeopleSheet extends StatelessWidget {
       people.add(p != null && m.sharing
           ? _personTile(context, p, now, sharing: true)
           : ListTile(
-              leading: _Avatar(name: m.name, color: Colors.grey),
+              leading: _Avatar(name: m.name, color: PinColors.paused),
               title: Text(m.name),
               subtitle: const Text('Location paused'),
             ));
@@ -312,7 +313,7 @@ class _PeopleSheet extends StatelessWidget {
             Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Text('Cars', style: Theme.of(context).textTheme.titleMedium)),
           for (final car in cars)
             ListTile(
-              leading: _Avatar(icon: Icons.directions_car, color: car.isMoving(now) ? const Color(0xFF1E8E3E) : const Color(0xFFF29900)),
+              leading: _Avatar(icon: Icons.directions_car, color: car.isMoving(now) ? PinColors.carMoving : PinColors.carParked),
               title: Text(car.name),
               subtitle: Text(_carStatus(car, now)),
               trailing: car.isMine ? const Icon(Icons.verified_user_outlined, size: 18) : null,
@@ -342,7 +343,7 @@ class _PeopleSheet extends StatelessWidget {
       status = '${place != null ? 'At $place' : 'Here'} · ${timeAgo(p.ts, now)}';
     }
     return ListTile(
-      leading: _Avatar(name: p.name, color: p.isMe ? const Color(0xFF7B1FA2) : const Color(0xFF1A73E8)),
+      leading: _Avatar(name: p.name, color: p.isMe ? PinColors.me : PinColors.person),
       title: Text(p.isMe ? '${p.name} (you)' : p.name),
       subtitle: Text(status),
       trailing: p.battery == null ? null : _Battery(level: p.battery!, charging: p.charging),
@@ -367,7 +368,7 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CircleAvatar(
         backgroundColor: color,
-        foregroundColor: Colors.white,
+        foregroundColor: PinColors.on(color),
         child: icon != null
             ? Icon(icon, size: 20)
             : Text((name == null || name!.isEmpty) ? '?' : name!.characters.first.toUpperCase(),
@@ -392,8 +393,8 @@ class _Battery extends StatelessWidget {
                     ? Icons.battery_3_bar
                     : Icons.battery_alert;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, size: 18, color: level <= 20 && !charging ? Colors.red : null),
-      Text('$level%'),
+      Icon(icon, size: 18, color: level <= 20 && !charging ? ConvoyColors.of(context).danger : ConvoyColors.of(context).inkMuted),
+      Text('$level%', style: TextStyle(fontWeight: FontWeight.w600, color: level <= 20 && !charging ? ConvoyColors.of(context).danger : ConvoyColors.of(context).inkMuted)),
     ]);
   }
 }

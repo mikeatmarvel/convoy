@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../state/models.dart';
+import 'theme.dart';
 
 /// MapLibre map (open source, same OpenFreeMap tiles as the car) showing people, cars and places.
 class FleetMap extends StatefulWidget {
@@ -43,38 +44,45 @@ class FleetMapState extends State<FleetMap> {
 
   Future<void> _onStyleLoaded() async {
     final c = _c!;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final t = ConvoyColors.of(context);
+    String hex(Color x) => PinColors.hex(x);
     await c.addGeoJsonSource('places', _empty);
-    await c.addFillLayer('places', 'places-fill', const FillLayerProperties(fillColor: '#7B61FF', fillOpacity: 0.15));
-    await c.addLineLayer('places', 'places-line', const LineLayerProperties(lineColor: '#7B61FF', lineWidth: 2));
+    await c.addFillLayer('places', 'places-fill', FillLayerProperties(fillColor: hex(t.place), fillOpacity: 0.15));
+    await c.addLineLayer('places', 'places-line', LineLayerProperties(lineColor: hex(t.place), lineWidth: 2));
     await c.addGeoJsonSource('place-labels', _empty);
     await c.addSymbolLayer('place-labels', 'place-labels', SymbolLayerProperties(
       textField: [Expressions.get, 'name'],
       textFont: ['Noto Sans Bold'],
       textSize: 12,
-      textColor: '#5B45D6',
-      textHaloColor: dark ? '#000000' : '#FFFFFF',
+      textColor: hex(t.placeInk),
+      textHaloColor: hex(t.surface),
       textHaloWidth: 1.5,
     ));
 
     await c.addGeoJsonSource('pins', _empty);
     // me = purple, people = blue, cars = amber (green while driving)
-    const color = [
+    final color = [
       'case',
-      ['get', 'me'], '#7B1FA2',
-      ['==', ['get', 'kind'], 'person'], '#1A73E8',
-      ['get', 'moving'], '#1E8E3E',
-      '#F29900',
+      ['get', 'me'], hex(PinColors.me),
+      ['==', ['get', 'kind'], 'person'], hex(PinColors.person),
+      ['get', 'moving'], hex(PinColors.carMoving),
+      hex(PinColors.carParked),
     ];
-    await c.addCircleLayer('pins', 'pins-halo', const CircleLayerProperties(circleRadius: 20, circleColor: color, circleOpacity: 0.22));
-    await c.addCircleLayer('pins', 'pins-dot', const CircleLayerProperties(
-      circleRadius: 11, circleColor: color, circleStrokeColor: '#FFFFFF', circleStrokeWidth: 3,
+    // Parked amber takes ink initials; white fails there (2.2:1).
+    final initialColor = [
+      'case',
+      ['all', ['==', ['get', 'kind'], 'car'], ['!', ['get', 'moving']]], hex(PinColors.on(PinColors.carParked)),
+      '#FFFFFF',
+    ];
+    await c.addCircleLayer('pins', 'pins-halo', CircleLayerProperties(circleRadius: 20, circleColor: color, circleOpacity: 0.22));
+    await c.addCircleLayer('pins', 'pins-dot', CircleLayerProperties(
+      circleRadius: 11, circleColor: color, circleStrokeColor: hex(PinColors.ring), circleStrokeWidth: 3,
     ));
-    await c.addSymbolLayer('pins', 'pins-initial', const SymbolLayerProperties(
+    await c.addSymbolLayer('pins', 'pins-initial', SymbolLayerProperties(
       textField: [Expressions.get, 'initial'],
       textFont: ['Noto Sans Bold'],
       textSize: 11,
-      textColor: '#FFFFFF',
+      textColor: initialColor,
       textAllowOverlap: true,
       textIgnorePlacement: true,
     ));
@@ -84,8 +92,8 @@ class FleetMapState extends State<FleetMap> {
       textSize: 13,
       textOffset: [Expressions.literal, [0, 1.5]],
       textAnchor: 'top',
-      textColor: dark ? '#FFFFFF' : '#202124',
-      textHaloColor: dark ? '#000000' : '#FFFFFF',
+      textColor: hex(t.ink),
+      textHaloColor: hex(t.surface),
       textHaloWidth: 2,
       textAllowOverlap: true,
     ));
