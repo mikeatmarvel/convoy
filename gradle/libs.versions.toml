@@ -1,0 +1,30 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.1.0"
+googleServices = "4.4.2"
+carApp = "1.7.0"
+maplibre = "13.7.1"
+firebaseBom = "34.0.0"
+coroutines = "1.9.0"
+lifecycle = "2.8.7"
+core = "1.15.0"
+zxing = "3.5.3"
+
+[libraries]
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
+androidx-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
+androidx-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "lifecycle" }
+car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
+car-app-automotive = { module = "androidx.car.app:app-automotive", version.ref = "carApp" }
+maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { module = "com.google.firebase:firebase-auth" }
+firebase-database = { module = "com.google.firebase:firebase-database" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

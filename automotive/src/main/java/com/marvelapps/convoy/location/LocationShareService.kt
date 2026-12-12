@@ -1,0 +1,119 @@
+package com.marvelapps.convoy.location
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import com.marvelapps.convoy.R
+import com.marvelapps.convoy.ConvoyApp
+import com.marvelapps.convoy.data.FleetRepository
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Streams this car's GNSS position to the fleet while the head unit is on.
+ * When the car is switched off the last fix stays in the database — that's the "parked here" pin.
+ */
+class LocationShareService : LifecycleService(), LocationListener {
+
+    private var lastSent: Location? = null
+    private var listening = false
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        if (!hasLocationPermission(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ServiceCompat.startForeground(
+            this, NOTIF_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        )
+        if (!listening) {
+            listening = true
+            FleetRepository.start((application as ConvoyApp).appScope)
+            lifecycleScope.launch {
+                FleetRepository.thisCarId.filterNotNull().first()
+                startUpdates()
+            }
+        }
+        return START_STICKY
+    }
+
+    @Suppress("MissingPermission")
+    private fun startUpdates() {
+        val lm = getSystemService(LocationManager::class.java)
+        val providers = listOf(LocationManager.GPS_PROVIDER, "fused", LocationManager.NETWORK_PROVIDER)
+            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        if (providers.isEmpty()) Log.w(TAG, "No location provider enabled")
+        providers.forEach { p ->
+            lm.getLastKnownLocation(p)?.let { onLocationChanged(it) }
+            lm.requestLocationUpdates(p, MIN_INTERVAL_MS, 0f, this, Looper.getMainLooper())
+        }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        FleetRepository.reportLocalFix(location)
+        val prev = lastSent
+        val elapsed = if (prev == null) Long.MAX_VALUE else location.time - prev.time
+        val moved = if (prev == null) Float.MAX_VALUE else prev.distanceTo(location)
+        val worseFix = prev != null && location.accuracy > prev.accuracy * 3 && elapsed < HEARTBEAT_MS
+        if (worseFix) return
+        // Real time while driving, quiet while parked.
+        if (elapsed >= MIN_INTERVAL_MS && (moved >= MIN_DISTANCE_M || elapsed >= HEARTBEAT_MS)) {
+            FleetRepository.publishLocation(location)
+            lastSent = location
+        }
+    }
+
+    override fun onDestroy() {
+        getSystemService(LocationManager::class.java).removeUpdates(this)
+        super.onDestroy()
+    }
+
+    private fun buildNotification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_MIN)
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_car)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.notif_text))
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "LocationShare"
+        private const val CHANNEL = "location_share"
+        private const val NOTIF_ID = 42
+        private const val MIN_INTERVAL_MS = 2_000L
+        private const val MIN_DISTANCE_M = 10f
+        private const val HEARTBEAT_MS = 60_000L
+
+        fun hasLocationPermission(ctx: Context) =
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+
+        fun start(ctx: Context) {
+            if (!hasLocationPermission(ctx)) return
+            ContextCompat.startForegroundService(ctx, Intent(ctx, LocationShareService::class.java))
+        }
+    }
+}

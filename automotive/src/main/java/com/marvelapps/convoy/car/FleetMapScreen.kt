@@ -1,0 +1,170 @@
+package com.marvelapps.convoy.car
+
+import android.os.SystemClock
+import androidx.car.app.AppManager
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapController
+import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.marvelapps.convoy.R
+import com.marvelapps.convoy.data.FleetRepository
+import com.marvelapps.convoy.data.Vehicle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * The whole app: a MapLibre map with every vehicle on your account as a live pin,
+ * a compact vehicle list, and a + button to add this car.
+ */
+class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
+
+    private val renderer = MapRenderer(carContext)
+    private var vehicles: List<Vehicle> = emptyList()
+
+    // Pins move every fix on the surface; the template (list text) refreshes sparingly.
+    private var lastSignature = ""
+    private var lastInvalidateAt = 0L
+    private var pendingInvalidate: Job? = null
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
+                renderer.release()
+            }
+        })
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    FleetRepository.vehicles.collect { map ->
+                        vehicles = map.values.sortedWith(
+                            compareByDescending<Vehicle> { it.isThisCar }.thenBy { it.isPerson }.thenBy { it.name.lowercase() }
+                        )
+                        renderer.setVehicles(vehicles)
+                        maybeInvalidate()
+                    }
+                }
+                launch {
+                    // Keep "Parked · 5 min ago" honest.
+                    while (isActive) {
+                        delay(30_000)
+                        maybeInvalidate()
+                    }
+                }
+            }
+        }
+    }
+
+    fun onDayNightChanged() = renderer.onDayNightChanged()
+
+    private fun signature(): String {
+        val now = System.currentTimeMillis()
+        return vehicles.joinToString("|") { "${it.id}:${it.name}:${it.status(now, "")}" }
+    }
+
+    private fun maybeInvalidate() {
+        val sig = signature()
+        if (sig == lastSignature) return
+        val wait = MIN_REFRESH_MS - (SystemClock.elapsedRealtime() - lastInvalidateAt)
+        if (wait <= 0) {
+            doInvalidate(sig)
+        } else if (pendingInvalidate?.isActive != true) {
+            pendingInvalidate = lifecycleScope.launch {
+                delay(wait)
+                doInvalidate(signature())
+            }
+        }
+    }
+
+    private fun doInvalidate(sig: String) {
+        lastSignature = sig
+        lastInvalidateAt = SystemClock.elapsedRealtime()
+        invalidate()
+    }
+
+    override fun onGetTemplate(): Template {
+        val now = System.currentTimeMillis()
+        val waiting = carContext.getString(R.string.waiting_gps)
+
+        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
+        vehicles.forEach { v ->
+            val title = if (v.isThisCar) "${v.name} (${carContext.getString(R.string.this_car)})" else v.name
+            val tint = when {
+                v.isThisCar -> CarColor.BLUE
+                v.isPerson -> CarColor.createCustom(0xFF7B1FA2.toInt(), 0xFFCE93D8.toInt())
+                v.isMoving(now) -> CarColor.GREEN
+                else -> CarColor.createCustom(0xFFF29900.toInt(), 0xFFFDD663.toInt())
+            }
+            list.addItem(
+                Row.Builder()
+                    .setTitle(title)
+                    .addText(v.status(now, waiting))
+                    .setImage(icon(if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, tint), Row.IMAGE_TYPE_ICON)
+                    .setOnClickListener { renderer.focus(v.id) }
+                    .build()
+            )
+        }
+
+        val content = ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.app_name))
+            .setHeaderAction(Action.APP_ICON)
+            .setSingleList(list.build())
+            .build()
+
+        // The one primary action: +
+        val actionStrip = ActionStrip.Builder()
+            .addAction(
+                Action.Builder()
+                    .setIcon(icon(R.drawable.ic_add))
+                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext)) }
+                    .build()
+            )
+            .build()
+
+        val mapActions = ActionStrip.Builder()
+            .addAction(Action.PAN)
+            .addAction(Action.Builder().setIcon(icon(R.drawable.ic_zoom_in)).setOnClickListener { renderer.zoomBy(1.0) }.build())
+            .addAction(Action.Builder().setIcon(icon(R.drawable.ic_zoom_out)).setOnClickListener { renderer.zoomBy(-1.0) }.build())
+            .addAction(Action.Builder().setIcon(icon(R.drawable.ic_fit)).setOnClickListener { renderer.fitAll(animate = true) }.build())
+            .build()
+
+        return MapWithContentTemplate.Builder()
+            .setContentTemplate(content)
+            .setActionStrip(actionStrip)
+            .setMapController(
+                MapController.Builder()
+                    .setMapActionStrip(mapActions)
+                    .setPanModeListener { /* gestures arrive via SurfaceCallback */ }
+                    .build()
+            )
+            .build()
+    }
+
+    private fun icon(res: Int, tint: CarColor = CarColor.DEFAULT): CarIcon =
+        CarIcon.Builder(IconCompat.createWithResource(carContext, res)).setTint(tint).build()
+
+    private companion object {
+        const val MIN_REFRESH_MS = 5_000L
+    }
+}

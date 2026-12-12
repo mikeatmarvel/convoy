@@ -1,0 +1,12 @@
+<!-- Merge into ios/Runner/Info.plist (inside the top-level <dict>). -->
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>Shows you on the map and shares your location with circles you choose.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+<string>Keeps the circles you share with up to date when Convoy is closed. You can turn sharing off per circle at any time.</string>
+<key>NSCameraUsageDescription</key>
+<string>Scans the code on your car's screen to add it to your account.</string>
+<key>UIBackgroundModes</key>
+<array>
+  <string>location</string>
+  <string>remote-notification</string>
+</array>

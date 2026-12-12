@@ -1,0 +1,279 @@
+package com.marvelapps.convoy.car
+
+import android.app.Presentation
+import android.graphics.Color
+import android.graphics.Point
+import android.graphics.PointF
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.util.Log
+import androidx.car.app.CarContext
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+import com.marvelapps.convoy.R
+import com.marvelapps.convoy.data.Vehicle
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textAnchor
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.textOffset
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import kotlin.math.ln
+
+/**
+ * Renders a MapLibre (open-source) map onto the car host's Surface.
+ *
+ * The Car App Library hands us a raw Surface; we attach it to a VirtualDisplay and put a
+ * regular MapLibre MapView on a Presentation shown on that display. Gestures from the host
+ * (pan, pinch, tap) arrive through SurfaceCallback and are applied to the map camera.
+ */
+class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
+
+    private var virtualDisplay: VirtualDisplay? = null
+    private var presentation: Presentation? = null
+    private var mapView: MapView? = null
+    private var map: MapLibreMap? = null
+    private var style: Style? = null
+    private var styleIsDark = false
+
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
+    private var visibleArea: Rect? = null
+
+    private var vehicles: List<Vehicle> = emptyList()
+    private var didInitialFit = false
+    /** Car the camera is following (tapped in the list or on the map). Cleared by panning. */
+    private var followId: String? = null
+
+    // ---- SurfaceCallback -------------------------------------------------------------------
+
+    override fun onSurfaceAvailable(container: SurfaceContainer) {
+        val surface = container.surface ?: return
+        release()
+        surfaceWidth = container.width
+        surfaceHeight = container.height
+
+        val dm = carContext.getSystemService(DisplayManager::class.java)
+        val vd = dm.createVirtualDisplay(
+            "ConvoyMap", container.width, container.height, container.dpi, surface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+        )
+        virtualDisplay = vd
+
+        val p = Presentation(carContext, vd.display)
+        val options = MapLibreMapOptions.createFromAttributes(p.context)
+            .textureMode(true)
+            .compassEnabled(false)
+            .logoEnabled(false)
+            .attributionEnabled(true)
+        val mv = MapView(p.context, options)
+        p.setContentView(mv)
+        mv.onCreate(null)
+        p.show()
+        mv.onStart()
+        mv.onResume()
+        presentation = p
+        mapView = mv
+
+        mv.getMapAsync { m ->
+            map = m
+            m.uiSettings.setAllGesturesEnabled(false) // host owns touch
+            loadStyle()
+        }
+    }
+
+    override fun onVisibleAreaChanged(visibleArea: Rect) {
+        this.visibleArea = visibleArea
+    }
+
+    override fun onStableAreaChanged(stableArea: Rect) = Unit
+
+    override fun onSurfaceDestroyed(container: SurfaceContainer) = release()
+
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        followId = null
+        map?.scrollBy(-distanceX, -distanceY)
+    }
+
+    override fun onFling(velocityX: Float, velocityY: Float) {
+        followId = null
+        map?.scrollBy(velocityX * 0.15f, velocityY * 0.15f, 400)
+    }
+
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        val m = map ?: return
+        val focus = Point(focusX.toInt(), focusY.toInt())
+        // The host reports a double-tap as a negative scale factor.
+        val amount = if (scaleFactor <= 0f) 1.0 else ln(scaleFactor.toDouble()) / ln(2.0)
+        m.moveCamera(CameraUpdateFactory.zoomBy(amount, focus))
+    }
+
+    override fun onClick(x: Float, y: Float) {
+        val m = map ?: return
+        val hit = m.queryRenderedFeatures(PointF(x, y), LAYER_DOT, LAYER_HALO).firstOrNull()
+        hit?.getStringProperty("id")?.let { focus(it) }
+    }
+
+    // ---- Public API ------------------------------------------------------------------------
+
+    fun setVehicles(list: List<Vehicle>) {
+        vehicles = list
+        pushData()
+        val followed = followId?.let { id -> list.firstOrNull { it.id == id && it.hasFix } }
+        if (followed != null) {
+            map?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(followed.lat!!, followed.lng!!)), 800)
+        } else if (!didInitialFit && style != null && list.any { it.hasFix }) {
+            fitAll(animate = false)
+        }
+    }
+
+    fun focus(id: String) {
+        val v = vehicles.firstOrNull { it.id == id && it.hasFix } ?: return
+        followId = id
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(v.lat!!, v.lng!!), 16.0), 700)
+    }
+
+    fun zoomBy(delta: Double) {
+        map?.animateCamera(CameraUpdateFactory.zoomBy(delta), 300)
+    }
+
+    fun fitAll(animate: Boolean) {
+        val m = map ?: return
+        val points = vehicles.filter { it.hasFix }.map { LatLng(it.lat!!, it.lng!!) }
+        if (points.isEmpty()) return
+        followId = null
+        didInitialFit = true
+        val update = if (points.size == 1) {
+            CameraUpdateFactory.newLatLngZoom(points.first(), 15.0)
+        } else {
+            val area = visibleArea ?: Rect(0, 0, surfaceWidth, surfaceHeight)
+            val pad = 96
+            CameraUpdateFactory.newLatLngBounds(
+                LatLngBounds.Builder().includes(points).build(),
+                area.left + pad,
+                area.top + pad,
+                (surfaceWidth - area.right).coerceAtLeast(0) + pad,
+                (surfaceHeight - area.bottom).coerceAtLeast(0) + pad,
+            )
+        }
+        if (animate) m.animateCamera(update, 600) else m.moveCamera(update)
+    }
+
+    fun onDayNightChanged() {
+        if (carContext.isDarkMode != styleIsDark) loadStyle()
+    }
+
+    fun release() {
+        mapView?.let {
+            runCatching {
+                it.onPause(); it.onStop(); it.onDestroy()
+            }.onFailure { e -> Log.w(TAG, "MapView teardown", e) }
+        }
+        presentation?.dismiss()
+        virtualDisplay?.release()
+        mapView = null
+        presentation = null
+        virtualDisplay = null
+        map = null
+        style = null
+    }
+
+    // ---- Internals -------------------------------------------------------------------------
+
+    private fun loadStyle() {
+        val m = map ?: return
+        styleIsDark = carContext.isDarkMode
+        val url = carContext.getString(if (styleIsDark) R.string.map_style_night else R.string.map_style_day)
+        style = null
+        m.setStyle(Style.Builder().fromUri(url)) { s ->
+            addVehicleLayers(s)
+            style = s
+            pushData()
+            if (!didInitialFit) fitAll(animate = false)
+        }
+    }
+
+    private fun addVehicleLayers(s: Style) {
+        s.addSource(GeoJsonSource(SOURCE))
+
+        val color = Expression.switchCase(
+            Expression.toBool(Expression.get("self")), Expression.color(Color.parseColor("#1A73E8")),
+            Expression.toBool(Expression.get("person")), Expression.color(Color.parseColor("#7B1FA2")),
+            Expression.toBool(Expression.get("moving")), Expression.color(Color.parseColor("#1E8E3E")),
+            Expression.color(Color.parseColor("#F29900")),
+        )
+
+        s.addLayer(
+            CircleLayer(LAYER_HALO, SOURCE).withProperties(
+                circleRadius(22f), circleColor(color), circleOpacity(0.25f),
+            )
+        )
+        s.addLayer(
+            CircleLayer(LAYER_DOT, SOURCE).withProperties(
+                circleRadius(11f), circleColor(color),
+                circleStrokeColor(Color.WHITE), circleStrokeWidth(3f),
+            )
+        )
+        s.addLayer(
+            SymbolLayer(LAYER_LABEL, SOURCE).withProperties(
+                textField(Expression.get("name")),
+                textFont(arrayOf("Noto Sans Bold")),
+                textSize(18f),
+                textOffset(arrayOf(0f, 1.5f)),
+                textAnchor(Property.TEXT_ANCHOR_TOP),
+                textColor(if (styleIsDark) Color.WHITE else Color.parseColor("#202124")),
+                textHaloColor(if (styleIsDark) Color.BLACK else Color.WHITE),
+                textHaloWidth(2f),
+                textAllowOverlap(true),
+                textIgnorePlacement(true),
+            )
+        )
+    }
+
+    private fun pushData() {
+        val source = style?.getSourceAs<GeoJsonSource>(SOURCE) ?: return
+        val now = System.currentTimeMillis()
+        val features = vehicles.filter { it.hasFix }.map { v ->
+            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(v.lng!!, v.lat!!)).apply {
+                addStringProperty("id", v.id)
+                addStringProperty("name", v.name)
+                addBooleanProperty("self", v.isThisCar)
+                addBooleanProperty("person", v.isPerson)
+                addBooleanProperty("moving", v.isMoving(now))
+            }
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    private companion object {
+        const val TAG = "MapRenderer"
+        const val SOURCE = "vehicles"
+        const val LAYER_HALO = "vehicles-halo"
+        const val LAYER_DOT = "vehicles-dot"
+        const val LAYER_LABEL = "vehicles-label"
+    }
+}

@@ -1,0 +1,35 @@
+name: convoy
+description: See your people and your cars on one map. iOS, Android and web.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Open-source maps (MapLibre native on iOS/Android, maplibre-gl-js on web) + OpenFreeMap tiles
+  maplibre_gl: ^0.28.0
+
+  # Same Firebase project as the car app
+  firebase_core: ^4.0.0
+  firebase_auth: ^6.0.0
+  firebase_database: ^12.0.0
+  cloud_functions: ^6.0.0
+  firebase_messaging: ^16.0.0
+
+  # Location sharing
+  geolocator: ^14.0.0
+  permission_handler: ^12.0.0
+  battery_plus: ^7.0.0
+
+  # Scan the QR code on the car screen
+  mobile_scanner: ^7.0.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

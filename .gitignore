@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+automotive/google-services.json
+firebase/functions/node_modules/
+app/build/
+app/.dart_tool/
+app/.flutter-plugins*

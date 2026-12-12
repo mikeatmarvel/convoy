@@ -1,0 +1,270 @@
+import 'dart:async';
+
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+
+/// Single source of truth for the signed-in user: profile, circles, and every live pin
+/// (people sharing with me, cars in my circles, my own cars, and me).
+class AppState extends ChangeNotifier {
+  AppState._();
+  static final AppState instance = AppState._();
+
+  final _db = FirebaseDatabase.instance;
+  final _fns = FirebaseFunctions.instance;
+
+  String? uid;
+  String? myName;
+  bool profileLoaded = false;
+
+  final Map<String, Circle> circles = {};
+  bool circlesLoaded = false;
+  String? selectedCircleId;
+
+  /// People/cars I'm allowed to see (from visibleTo) + my cars + me.
+  final Map<String, Pin> pins = {};
+  final Set<String> myCarIds = {};
+
+  final List<StreamSubscription> _rootSubs = [];
+  final Map<String, List<StreamSubscription>> _circleSubs = {};
+  final Map<String, List<StreamSubscription>> _pinSubs = {};
+  Set<String> _visibleIds = {};
+  Map<String, Map> _visibleMeta = {};
+
+  Circle? get selectedCircle => circles[selectedCircleId];
+
+  /// Am I sharing my phone's location with at least one circle?
+  bool get sharingAnywhere => circles.values.any((c) => c.members[uid]?.sharing == true);
+
+  bool sharingWith(String circleId) => circles[circleId]?.members[uid]?.sharing == true;
+
+  // ---- Lifecycle -------------------------------------------------------------------------
+
+  void start(User user) {
+    if (uid == user.uid) return;
+    stop();
+    uid = user.uid;
+    pins[uid!] = Pin(id: uid!, kind: PinKind.person, name: 'Me', isMe: true);
+
+    _rootSubs.add(_db.ref('users/$uid/name').onValue.listen((e) {
+      myName = e.snapshot.value as String?;
+      if (myName != null) pins[uid!]!.name = myName!;
+      profileLoaded = true;
+      notifyListeners();
+    }));
+
+    _rootSubs.add(_db.ref('userCircles/$uid').onValue.listen((e) {
+      final ids = ((e.snapshot.value as Map?) ?? {}).keys.cast<String>().toSet();
+      for (final gone in circles.keys.toSet().difference(ids)) {
+        _circleSubs.remove(gone)?.forEach((s) => s.cancel());
+        circles.remove(gone);
+      }
+      for (final id in ids.difference(circles.keys.toSet())) {
+        _watchCircle(id);
+      }
+      if (selectedCircleId == null || !circles.containsKey(selectedCircleId)) {
+        selectedCircleId = ids.isEmpty ? null : ids.first;
+      }
+      circlesLoaded = true;
+      notifyListeners();
+    }));
+
+    _rootSubs.add(_db.ref('visibleTo/$uid').onValue.listen((e) {
+      final map = (e.snapshot.value as Map?) ?? {};
+      _visibleMeta = map.map((k, v) => MapEntry(k as String, (v as Map?) ?? {}));
+      _visibleIds = _visibleMeta.keys.where((k) => k != uid).toSet();
+      _syncPins();
+    }));
+
+    _rootSubs.add(_db.ref('owners/$uid/cars').onValue.listen((e) {
+      myCarIds
+        ..clear()
+        ..addAll(((e.snapshot.value as Map?) ?? {}).keys.cast<String>());
+      _syncPins();
+    }));
+
+    _rootSubs.add(_db.ref('presence/$uid').onValue.listen((e) {
+      final v = e.snapshot.value as Map?;
+      if (v != null) pins[uid!]!.applyLocation(v);
+      notifyListeners();
+    }));
+  }
+
+  void stop() {
+    if (uid == null && _rootSubs.isEmpty) return;
+    for (final s in _rootSubs) {
+      s.cancel();
+    }
+    _rootSubs.clear();
+    for (final l in [..._circleSubs.values, ..._pinSubs.values]) {
+      for (final s in l) {
+        s.cancel();
+      }
+    }
+    _circleSubs.clear();
+    _pinSubs.clear();
+    circles.clear();
+    pins.clear();
+    myCarIds.clear();
+    uid = null;
+    myName = null;
+    profileLoaded = false;
+    circlesLoaded = false;
+    selectedCircleId = null;
+    notifyListeners();
+  }
+
+  void selectCircle(String id) {
+    selectedCircleId = id;
+    notifyListeners();
+  }
+
+  // ---- Watchers --------------------------------------------------------------------------
+
+  void _watchCircle(String id) {
+    final c = circles[id] = Circle(id: id);
+    _circleSubs[id] = [
+      _db.ref('circles/$id').onValue.listen((e) {
+        final v = (e.snapshot.value as Map?) ?? {};
+        c.name = (v['name'] as String?) ?? 'Circle';
+        c.inviteCode = (v['inviteCode'] as String?) ?? '';
+        notifyListeners();
+      }),
+      _db.ref('circleMembers/$id').onValue.listen((e) {
+        final v = (e.snapshot.value as Map?) ?? {};
+        c.members = v.map((k, m) => MapEntry(k as String, Member.fromMap(k, m as Map)));
+        notifyListeners();
+      }),
+      _db.ref('circleCars/$id').onValue.listen((e) {
+        final v = (e.snapshot.value as Map?) ?? {};
+        c.cars = v.map((k, m) => MapEntry(k as String, ((m as Map?)?['addedBy'] as String?) ?? ''));
+        notifyListeners();
+      }),
+      _db.ref('places/$id').onValue.listen((e) {
+        final v = (e.snapshot.value as Map?) ?? {};
+        c.places = v.map((k, p) => MapEntry(k as String, Place.fromMap(k, p as Map)));
+        notifyListeners();
+      }),
+    ];
+  }
+
+  void _syncPins() {
+    final wanted = {..._visibleIds, ...myCarIds};
+    for (final gone in _pinSubs.keys.toSet().difference(wanted)) {
+      _pinSubs.remove(gone)?.forEach((s) => s.cancel());
+      pins.remove(gone);
+    }
+    for (final id in wanted) {
+      final isCar = myCarIds.contains(id) || _visibleMeta[id]?['t'] == 'c';
+      final existing = pins[id];
+      if (existing != null && !isCar) existing.name = (_visibleMeta[id]?['name'] as String?) ?? existing.name;
+      if (_pinSubs.containsKey(id)) continue;
+
+      if (isCar) {
+        final pin = pins[id] = Pin(id: id, kind: PinKind.car, name: 'Car', isMine: myCarIds.contains(id));
+        _pinSubs[id] = [
+          _db.ref('cars/$id/name').onValue.listen((e) {
+            pin.name = (e.snapshot.value as String?) ?? pin.name;
+            notifyListeners();
+          }, onError: (_) {}),
+          _db.ref('locations/$id').onValue.listen((e) {
+            final v = e.snapshot.value as Map?;
+            if (v != null) pin.applyLocation(v);
+            notifyListeners();
+          }, onError: (_) {}),
+        ];
+      } else {
+        final pin = pins[id] = Pin(id: id, kind: PinKind.person, name: (_visibleMeta[id]?['name'] as String?) ?? 'Member');
+        _pinSubs[id] = [
+          _db.ref('presence/$id').onValue.listen((e) {
+            final v = e.snapshot.value as Map?;
+            if (v != null) pin.applyLocation(v);
+            notifyListeners();
+          }, onError: (_) {}),
+        ];
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Pins to draw for the selected circle: members sharing with it, its cars, my cars, and me.
+  List<Pin> pinsForSelectedCircle() {
+    final c = selectedCircle;
+    return pins.values.where((p) {
+      if (p.isMe || p.isMine) return true;
+      if (c == null) return false;
+      if (p.kind == PinKind.car) return c.cars.containsKey(p.id);
+      return c.members[p.id]?.sharing == true;
+    }).toList();
+  }
+
+  /// "At Home" if the pin is inside one of the selected circle's places.
+  String? placeFor(Pin p) {
+    if (!p.hasFix) return null;
+    for (final place in selectedCircle?.places.values ?? const <Place>[]) {
+      if (place.contains(p.lat!, p.lng!)) return place.name;
+    }
+    return null;
+  }
+
+  // ---- Actions ---------------------------------------------------------------------------
+
+  Future<dynamic> _call(String name, Map<String, dynamic> data) async =>
+      (await _fns.httpsCallable(name).call(data)).data;
+
+  Future<void> setName(String name) => _call('setProfile', {'name': name});
+
+  Future<String> createCircle(String name, {required bool sharing}) async {
+    final res = await _call('createCircle', {'name': name, 'sharing': sharing});
+    selectedCircleId = res['circleId'] as String;
+    return res['inviteCode'] as String;
+  }
+
+  Future<String> joinCircle(String code, {required bool sharing}) async {
+    final res = await _call('joinCircle', {'code': code, 'sharing': sharing});
+    selectedCircleId = res['circleId'] as String;
+    return (res['name'] as String?) ?? 'circle';
+  }
+
+  Future<void> leaveCircle(String circleId) => _call('leaveCircle', {'circleId': circleId});
+
+  Future<void> setSharing(String circleId, bool on) =>
+      _db.ref('circleMembers/$circleId/$uid/sharing').set(on);
+
+  Future<void> setNotify(String circleId, bool on) =>
+      _db.ref('circleMembers/$circleId/$uid/notify').set(on);
+
+  Future<Map> claimCar(String code, {String? name, String? shareWithCircle}) async =>
+      (await _call('claimCar', {'code': code, 'name': name, 'shareWithCircle': shareWithCircle})) as Map;
+
+  Future<void> shareCar(String circleId, String carId, bool share) =>
+      _call('shareCar', {'circleId': circleId, 'carId': carId, 'share': share});
+
+  Future<void> removeCar(String carId) => _call('removeCar', {'carId': carId});
+
+  Future<void> renameCar(String carId, String name) => _db.ref('cars/$carId/name').set(name);
+
+  Future<void> addPlace(String circleId, String name, double lat, double lng, double radius) =>
+      _db.ref('places/$circleId').push().set({'name': name, 'lat': lat, 'lng': lng, 'radius': radius});
+
+  Future<void> deletePlace(String circleId, String placeId) => _db.ref('places/$circleId/$placeId').remove();
+
+  Stream<List<ActivityItem>> activity(String circleId) =>
+      _db.ref('activity/$circleId').orderByChild('ts').limitToLast(50).onValue.map((e) {
+        final v = (e.snapshot.value as Map?) ?? {};
+        final items = v.values.map((a) {
+          final m = a as Map;
+          final verb = m['type'] == 'arrived' ? 'arrived at' : 'left';
+          return ActivityItem(
+            text: '${m['subjectName']} $verb ${m['placeName']}',
+            ts: (m['ts'] as num?)?.toInt() ?? 0,
+            kind: (m['kind'] as String?) ?? 'p',
+          );
+        }).toList()
+          ..sort((a, b) => b.ts.compareTo(a.ts));
+        return items;
+      });
+}

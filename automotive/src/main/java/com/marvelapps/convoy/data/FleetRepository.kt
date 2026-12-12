@@ -1,0 +1,275 @@
+package com.marvelapps.convoy.data
+
+import android.location.Location
+import android.util.Log
+import androidx.annotation.MainThread
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
+import com.google.firebase.database.database
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import java.security.SecureRandom
+
+/**
+ * Realtime fleet state.
+ *
+ * Identity model (no login on the car):
+ *  - Each car signs in anonymously; its Firebase uid IS its carId.
+ *  - An owner is a phone-number account (Firebase phone auth on the phone, via the QR claim page).
+ *  - Every car linked to the same owner can see every other car's location.
+ *
+ * Database layout:
+ *  /cars/{carId}            { owner, name, addedAt }
+ *  /owners/{uid}/cars/{id}  true
+ *  /locations/{carId}       { lat, lng, bearing, speed, acc, ts }
+ *  /claims/{code}           { carId, name, createdAt }   short-lived pairing codes
+ */
+object FleetRepository {
+    private const val TAG = "FleetRepository"
+    private const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O/1/I/L
+
+    private val db by lazy { Firebase.database }
+    private val random = SecureRandom()
+
+    private val _thisCarId = MutableStateFlow<String?>(null)
+    val thisCarId: StateFlow<String?> = _thisCarId
+
+    private val _ownerId = MutableStateFlow<String?>(null)
+    val ownerId: StateFlow<String?> = _ownerId
+
+    private val _vehicles = MutableStateFlow<Map<String, Vehicle>>(emptyMap())
+    val vehicles: StateFlow<Map<String, Vehicle>> = _vehicles
+
+    private var started = false
+    private var ownerSub: Subscription? = null
+    private var fleetSub: Subscription? = null
+    private var visibleSub: Subscription? = null
+    private val carSubs = mutableMapOf<String, List<Subscription>>()
+    private val personSubs = mutableMapOf<String, Subscription>()
+    private var ownerCarIds = emptySet<String>()
+    private var circleCarIds = emptySet<String>()
+
+    suspend fun ensureSignedIn(): String {
+        Firebase.auth.currentUser?.let { return it.uid }
+        return Firebase.auth.signInAnonymously().await().user!!.uid
+    }
+
+    private suspend fun signInWithRetry(): String {
+        var backoff = 5_000L
+        while (true) {
+            try {
+                return ensureSignedIn()
+            } catch (e: Exception) {
+                Log.w(TAG, "Anonymous sign-in failed, retrying", e)
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(120_000L)
+            }
+        }
+    }
+
+    /** Idempotent. Retries sign-in until the car gets connectivity. */
+    @MainThread
+    fun start(scope: CoroutineScope) {
+        if (started) return
+        started = true
+        scope.launch {
+            val id = signInWithRetry()
+            _thisCarId.value = id
+            watchCar(id)
+            ownerSub = db.getReference("cars/$id/owner").listen { snap ->
+                onOwnerChanged(snap.getValue(String::class.java))
+            }
+        }
+    }
+
+    private fun onOwnerChanged(owner: String?) {
+        if (owner == _ownerId.value && fleetSub != null) return
+        _ownerId.value = owner
+        fleetSub?.remove()
+        visibleSub?.remove()
+        fleetSub = null
+        visibleSub = null
+        ownerCarIds = emptySet()
+        circleCarIds = emptySet()
+        if (owner == null) {
+            syncPeople(emptyMap())
+            refreshCars()
+            return
+        }
+        // The owner's own cars
+        fleetSub = db.getReference("owners/$owner/cars").listen { snap ->
+            ownerCarIds = snap.children.mapNotNull { it.key }.toSet()
+            refreshCars()
+        }
+        // Everything the owner can see through circles: people sharing with them (and the owner's
+        // own phone if they share), plus cars other members added to those circles.
+        visibleSub = db.getReference("visibleTo/$owner").listen { snap ->
+            val people = mutableMapOf<String, String>()
+            val cars = mutableSetOf<String>()
+            snap.children.forEach { c ->
+                val id = c.key ?: return@forEach
+                when (c.child("t").getValue(String::class.java)) {
+                    "p" -> people[id] = c.child("name").getValue(String::class.java) ?: "Member"
+                    "c" -> cars += id
+                }
+            }
+            circleCarIds = cars
+            refreshCars()
+            syncPeople(people)
+        }
+    }
+
+    private fun refreshCars() {
+        val self = _thisCarId.value ?: return
+        syncCars(ownerCarIds + circleCarIds + self)
+    }
+
+    private fun syncCars(ids: Set<String>) {
+        (carSubs.keys - ids).forEach { gone ->
+            carSubs.remove(gone)?.forEach { it.remove() }
+            _vehicles.update { it - gone }
+        }
+        (ids - carSubs.keys).forEach { watchCar(it) }
+    }
+
+    private fun syncPeople(people: Map<String, String>) {
+        (personSubs.keys - people.keys).forEach { gone ->
+            personSubs.remove(gone)?.remove()
+            _vehicles.update { it - gone }
+        }
+        people.forEach { (id, name) ->
+            updateVehicle(id) { it.copy(name = name, isPerson = true) }
+            if (personSubs.containsKey(id)) return@forEach
+            personSubs[id] = db.getReference("presence/$id").listen { s ->
+                if (!s.exists()) {
+                    _vehicles.update { m -> m[id]?.let { m + (id to it.copy(lat = null, lng = null)) } ?: m }
+                    return@listen
+                }
+                val lat = (s.child("lat").value as? Number)?.toDouble() ?: return@listen
+                val lng = (s.child("lng").value as? Number)?.toDouble() ?: return@listen
+                updateVehicle(id) {
+                    it.copy(
+                        lat = lat,
+                        lng = lng,
+                        speedMps = (s.child("speed").value as? Number)?.toFloat() ?: 0f,
+                        ts = (s.child("ts").value as? Number)?.toLong() ?: 0L,
+                        battery = (s.child("battery").value as? Number)?.toInt(),
+                        isPerson = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun watchCar(id: String) {
+        if (carSubs.containsKey(id)) return
+        carSubs[id] = listOf(
+            db.getReference("cars/$id/name").listen { s ->
+                val name = s.getValue(String::class.java)
+                if (name != null) updateVehicle(id) { it.copy(name = name) }
+            },
+            db.getReference("locations/$id").listen { s ->
+                if (!s.exists()) return@listen
+                val lat = (s.child("lat").value as? Number)?.toDouble() ?: return@listen
+                val lng = (s.child("lng").value as? Number)?.toDouble() ?: return@listen
+                updateVehicle(id) {
+                    it.copy(
+                        lat = lat,
+                        lng = lng,
+                        bearing = (s.child("bearing").value as? Number)?.toFloat() ?: 0f,
+                        speedMps = (s.child("speed").value as? Number)?.toFloat() ?: 0f,
+                        ts = (s.child("ts").value as? Number)?.toLong() ?: 0L,
+                    )
+                }
+            },
+        )
+    }
+
+    private fun updateVehicle(id: String, fn: (Vehicle) -> Vehicle) {
+        _vehicles.update { map ->
+            val current = map[id] ?: Vehicle(id = id, isThisCar = id == _thisCarId.value)
+            map + (id to fn(current))
+        }
+    }
+
+    // ---- This car's GNSS -------------------------------------------------------------------
+
+    /** Show our own pin immediately, even with no network. */
+    fun reportLocalFix(loc: Location) {
+        val id = _thisCarId.value ?: return
+        updateVehicle(id) {
+            it.copy(lat = loc.latitude, lng = loc.longitude, bearing = loc.bearing, speedMps = loc.speed, ts = loc.time)
+        }
+    }
+
+    fun publishLocation(loc: Location) {
+        val id = _thisCarId.value ?: return
+        db.getReference("locations/$id").setValue(
+            mapOf(
+                "lat" to loc.latitude,
+                "lng" to loc.longitude,
+                "bearing" to loc.bearing.toDouble(),
+                "speed" to loc.speed.toDouble(),
+                "acc" to loc.accuracy.toDouble(),
+                "ts" to loc.time,
+            )
+        )
+    }
+
+    // ---- Pairing ---------------------------------------------------------------------------
+
+    /** Creates a short-lived code the owner's phone redeems after phone-number sign-in. */
+    suspend fun createClaim(carName: String): String {
+        val carId = ensureSignedIn()
+        repeat(5) {
+            val code = randomCode()
+            try {
+                withTimeout(15_000) {
+                    db.getReference("claims/$code").setValue(
+                        mapOf("carId" to carId, "name" to carName, "createdAt" to ServerValue.TIMESTAMP)
+                    ).await()
+                }
+                return code
+            } catch (e: Exception) {
+                Log.w(TAG, "Claim code $code failed (collision or offline)", e)
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        error("Could not create a pairing code")
+    }
+
+    fun deleteClaim(code: String) {
+        db.getReference("claims/$code").removeValue()
+    }
+
+    fun claimRef(code: String): DatabaseReference = db.getReference("claims/$code")
+
+    private fun randomCode(): String =
+        (1..8).map { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }.joinToString("")
+}
+
+class Subscription(private val ref: DatabaseReference, private val listener: ValueEventListener) {
+    fun remove() = ref.removeEventListener(listener)
+}
+
+fun DatabaseReference.listen(onData: (DataSnapshot) -> Unit): Subscription {
+    val listener = object : ValueEventListener {
+        override fun onDataChange(snapshot: DataSnapshot) = onData(snapshot)
+        override fun onCancelled(error: DatabaseError) {
+            Log.w("FleetRepository", "Listener on $this cancelled: ${error.message}")
+        }
+    }
+    addValueEventListener(listener)
+    return Subscription(this, listener)
+}

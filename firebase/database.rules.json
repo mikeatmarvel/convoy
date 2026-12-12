@@ -1,0 +1,158 @@
+{
+  "rules": {
+    "claims": {
+      ".indexOn": [
+        "createdAt"
+      ],
+      "$code": {
+        ".read": "auth != null && (!data.exists() || data.child('carId').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('carId').val() === auth.uid) || (data.child('carId').val() === auth.uid && !newData.exists()))",
+        ".validate": "newData.hasChildren(['carId', 'createdAt']) && newData.child('createdAt').val() === now && $code.matches(/^[A-Z0-9]{8}$/) && (!newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length <= 60))"
+      }
+    },
+    "cars": {
+      "$carId": {
+        ".read": "auth != null && (auth.uid === $carId || data.child('owner').val() === auth.uid || (data.child('owner').exists() && root.child('cars').child(auth.uid).child('owner').val() === data.child('owner').val()))",
+        "owner": {
+          ".write": false
+        },
+        "addedAt": {
+          ".write": false
+        },
+        "name": {
+          ".read": "auth != null && (root.child('visibleTo').child(auth.uid).child($carId).exists() || (root.child('cars').child(auth.uid).child('owner').exists() && root.child('visibleTo').child(root.child('cars').child(auth.uid).child('owner').val()).child($carId).exists()))",
+          ".write": "auth != null && data.parent().child('owner').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+        }
+      }
+    },
+    "owners": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('cars').child(auth.uid).child('owner').val() === $uid)",
+        ".write": false
+      }
+    },
+    "locations": {
+      "$carId": {
+        ".read": "auth != null && (auth.uid === $carId || (root.child('cars').child($carId).child('owner').exists() && (root.child('cars').child($carId).child('owner').val() === auth.uid || root.child('cars').child(auth.uid).child('owner').val() === root.child('cars').child($carId).child('owner').val())) || root.child('visibleTo').child(auth.uid).child($carId).exists() || (root.child('cars').child(auth.uid).child('owner').exists() && root.child('visibleTo').child(root.child('cars').child(auth.uid).child('owner').val()).child($carId).exists()))",
+        ".write": "auth != null && auth.uid === $carId",
+        ".validate": "newData.hasChildren(['lat', 'lng', 'ts']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180 && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 300000",
+        "lat": {},
+        "lng": {},
+        "ts": {},
+        "bearing": {
+          ".validate": "newData.isNumber()"
+        },
+        "speed": {
+          ".validate": "newData.isNumber()"
+        },
+        "acc": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('visibleTo').child(auth.uid).child($uid).exists() || (root.child('cars').child(auth.uid).child('owner').exists() && root.child('visibleTo').child(root.child('cars').child(auth.uid).child('owner').val()).child($uid).exists()))",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "!newData.exists() || (newData.hasChildren(['lat', 'lng', 'ts']) && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 300000)",
+        "lat": {},
+        "lng": {},
+        "ts": {},
+        "acc": {
+          ".validate": "newData.isNumber()"
+        },
+        "speed": {
+          ".validate": "newData.isNumber()"
+        },
+        "bearing": {
+          ".validate": "newData.isNumber()"
+        },
+        "battery": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+        },
+        "charging": {
+          ".validate": "newData.isBoolean()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "visibleTo": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('cars').child(auth.uid).child('owner').val() === $uid)",
+        ".write": false
+      }
+    },
+    "userCircles": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "circles": {
+      "$c": {
+        ".read": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+        ".write": false
+      }
+    },
+    "circleMembers": {
+      "$c": {
+        ".read": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+        "$uid": {
+          "sharing": {
+            ".write": "auth != null && auth.uid === $uid && data.parent().exists()",
+            ".validate": "newData.isBoolean()"
+          },
+          "notify": {
+            ".write": "auth != null && auth.uid === $uid && data.parent().exists()",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
+    },
+    "circleCars": {
+      "$c": {
+        ".read": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+        ".write": false
+      }
+    },
+    "places": {
+      "$c": {
+        ".read": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+        "$p": {
+          ".write": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['name', 'lat', 'lng', 'radius']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('radius').isNumber() && newData.child('radius').val() >= 50 && newData.child('radius').val() <= 3000"
+        }
+      }
+    },
+    "activity": {
+      "$c": {
+        ".read": "auth != null && root.child('circleMembers').child($c).child(auth.uid).exists()",
+        ".write": false,
+        ".indexOn": [
+          "ts"
+        ]
+      }
+    },
+    "fcmTokens": {
+      "$uid": {
+        "$token": {
+          ".read": false,
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    }
+  }
+}
