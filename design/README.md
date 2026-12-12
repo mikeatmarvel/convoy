@@ -1,6 +1,6 @@
 # Convoy
 
-**Convoy: Family & Car Locator.** Your people and your cars, on one map: on the phone (iOS, Android, web) and on the car's own screen (Android Automotive with Google built-in). Package `com.marvelapps.convoy`, by Marvel Apps LLC.
+**Convoy: Family & Friend Locator.** Your family, friends and cars on one map, on the go: on the phone (iOS, Android, web) and on the car's own screen (Android Automotive with Google built-in). Package `com.marvelapps.convoy`, by Marvel Apps LLC.
 
 This system covers the Flutter app (`app/`), the AAOS car app (`automotive/`) and anything else that carries the brand: store listings, the web landing page, screenshots.
 
