@@ -5,11 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../state/models.dart';
 import 'apple_fleet_map.dart';
-import 'google_fleet_map.dart';
 
-/// The phone map. Each platform gets its native map:
-///  - iPhone → Apple Maps (MapKit)
-///  - Android and web → Google Maps
+/// The phone map: Apple Maps (MapKit) on iPhone.
+/// Android is deferred, and the web app manages circles and cars without a map.
 /// The car (AAOS) keeps its own MapLibre renderer.
 class FleetMap extends StatefulWidget {
   const FleetMap({
@@ -56,10 +54,48 @@ class FleetMapState extends State<FleetMap> implements FleetMapHandle {
 
   @override
   Widget build(BuildContext context) {
-    final useApple = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    return useApple
-        ? AppleFleetMap(key: _inner, config: widget)
-        : GoogleFleetMap(key: _inner, config: widget);
+    final isIPhone = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    return isIPhone ? AppleFleetMap(key: _inner, config: widget) : _NoMap(key: _inner);
+  }
+}
+
+/// Shown where there's no map yet (web, Android): the people sheet still lists everyone.
+class _NoMap extends StatefulWidget {
+  const _NoMap({super.key});
+  @override
+  State<_NoMap> createState() => _NoMapState();
+}
+
+class _NoMapState extends State<_NoMap> implements FleetMapHandle {
+  @override
+  Future<void> fitAll() async {}
+  @override
+  void follow(String pinId) {}
+  @override
+  GeoPoint? center() => null;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.surfaceContainer,
+      child: Align(
+        alignment: const Alignment(0, -0.45),
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.map_outlined, size: 48, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 12),
+            Text('The map is in the Convoy iPhone app',
+                style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            Text('Here you can add cars, manage circles and see everyone\'s status below.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                textAlign: TextAlign.center),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -72,7 +108,7 @@ const kFollowZoom = 15.5;
 const kTopOverlay = 140.0;
 
 /// Center and zoom that fit [points] inside [size] minus the given insets
-/// (Web Mercator, 256-px tiles — the zoom scale Google and Apple Maps plugins share).
+/// (Web Mercator, 256-px tiles — the zoom scale apple_maps_flutter uses).
 ({GeoPoint center, double zoom}) fitCamera(
   List<GeoPoint> points,
   Size size, {

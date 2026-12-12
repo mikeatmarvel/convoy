@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 enum PinKind { person, car }
 
-/// A map-library-neutral coordinate (Google, Apple and MapLibre each have their own LatLng).
+/// A map-library-neutral coordinate (Apple Maps and MapLibre each have their own LatLng).
 class GeoPoint {
   const GeoPoint(this.lat, this.lng);
   final double lat;

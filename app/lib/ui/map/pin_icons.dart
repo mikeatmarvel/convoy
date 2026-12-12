@@ -8,7 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../state/models.dart';
 import '../theme.dart';
 
-/// Draws Convoy's MapPin (design system) into PNG bytes for native map markers:
+/// Draws Convoy's MapPin (design system) into PNG bytes for Apple Maps annotations:
 /// a 22px dot with a 3px white ring, a 40px halo at 22%, the initial, and the name below.
 /// The dot sits at the exact center of the image, so the marker anchor is (0.5, 0.5).
 class PinIcons {

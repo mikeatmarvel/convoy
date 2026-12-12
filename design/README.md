@@ -32,7 +32,7 @@ Plain and warm, like a family member texting, not a security product.
 
 ## Colour
 
-Tokens come in light and dark themes. The basemap follows the theme: Apple Maps follows the system appearance, Google Maps switches to a dark style built from `surface-raised`, `border` and `ink-muted`, and the car uses OpenFreeMap Liberty/Dark. **Pins keep the same colours in both themes** because they always sit on a white `pin-ring`.
+Tokens come in light and dark themes. The basemap follows the theme: Apple Maps on the iPhone follows the system appearance, and the car uses OpenFreeMap Liberty/Dark. **Pins keep the same colours in both themes** because they always sit on a white `pin-ring`.
 
 - **Brand**: `brand` for the one main action per screen, links and focus. `brand-tint` with `brand-strong` text for tonal buttons (brand text on the tint is only 3.9:1).
 - **Ground**: `surface` for sheets and pages, `surface-raised` for controls floating on the map, `ink` and `ink-muted` for text, `border` for dividers.
@@ -43,7 +43,7 @@ Tokens come in light and dark themes. The basemap follows the theme: Apple Maps 
 ## Type
 
 - **Plus Jakarta Sans** (Google Fonts) for the app UI: rounded and friendly, with clear numerals for speeds and codes. Fallback is Roboto on Android and AAOS, SF Pro on iOS.
-- **Map labels:** on the phone, pins and place names are drawn as images in Plus Jakarta Sans Bold, so Apple Maps and Google Maps look the same. On the car, labels are MapLibre text in **Noto Sans Bold**, the face the OpenFreeMap glyph server provides.
+- **Map labels:** on the iPhone, pins and place names are drawn as images in Plus Jakarta Sans Bold, so they match the design system exactly. On the car, labels are MapLibre text in **Noto Sans Bold**, the face the OpenFreeMap glyph server provides.
 - On the car screen the Car App Library host sets list and header type. Convoy only controls the map layer, so labels there use `map-label-car` (18px).
 - Styles: `display` (onboarding only), `title-lg`, `title`, `body`, `status`, `label`, `code`, `map-label`, `map-label-car`, `pin-initial`.
 
@@ -65,10 +65,10 @@ There's no logo mark yet. Until there is, the wordmark is "Convoy" in Plus Jakar
 
 ## Layout recipes
 
-- **Phone home:** full-bleed native map (Apple Maps on iPhone, Google Maps on Android and web). Top row: settings · CircleSwitcher · activity. SharingBanner under it when needed. People sheet docked at 36% height (min 14%, max 85%), with People then Cars. Fit-everyone button above the sheet on the right.
+- **Phone home:** full-bleed Apple Maps on iPhone. Top row: settings · CircleSwitcher · activity. SharingBanner under it when needed. People sheet docked at 36% height (min 14%, max 85%), with People then Cars. Fit-everyone button above the sheet on the right.
 - **Car home:** the Car App Library MapWithContentTemplate. The vehicle list (this car first, then cars, then people) is on the left. The MapLibre map fills the rest. The only top action is +, and the map action strip holds pan, zoom in, zoom out and fit.
 - **Add car (car screen):** PaneTemplate with the QR as the large image, "Scan with your phone camera", then "Or open {host}/c" with the PairingCode.
-- **Web:** the same Flutter UI. The ConsentSheet adds that sharing runs only while the tab is open.
+- **Web:** the same Flutter UI without a map. A quiet placeholder sits where the map would be, and the people sheet still lists everyone. The ConsentSheet adds that sharing runs only while the tab is open. Android phone support is deferred.
 
 ## Status lines
 
