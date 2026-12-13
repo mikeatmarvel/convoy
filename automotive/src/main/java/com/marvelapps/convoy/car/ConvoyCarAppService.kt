@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.marvelapps.convoy.ConvoyApp
@@ -37,7 +38,7 @@ class ConvoySession : Session() {
         // Already allowed: start sharing. Never asked: explain first, with the map underneath.
         if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
         if (LocationConsent.shouldPromptOnLaunch(carContext)) {
-            screenManager.push(map)
+            carContext.getCarService(ScreenManager::class.java).push(map)
             return LocationPermissionScreen(carContext)
         }
         return map
