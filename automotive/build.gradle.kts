@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -12,17 +15,17 @@ val claimBaseUrl: String = (findProperty("convoy.claimBaseUrl") as String?) ?: "
 //   storePassword=...
 //   keyAlias=upload
 //   keyPassword=...
-val signingPropsFile: java.io.File? = listOf(
+val signingPropsFile: File? = listOf(
     "keystore.properties", "key.properties", "automotive/keystore.properties", "automotive/key.properties",
 ).map { rootProject.file(it) }.firstOrNull { it.exists() }
 
-val signingProps = java.util.Properties()
+val signingProps = Properties()
 signingPropsFile?.inputStream()?.use { signingProps.load(it) }
 
 val storeFilePath: String? = signingProps.getProperty("storeFile")
-val keystore: java.io.File? = storeFilePath?.let { p ->
-    val f = java.io.File(p)
-    if (f.isAbsolute) f else java.io.File(signingPropsFile?.parentFile, p)
+val keystore: File? = storeFilePath?.let { p ->
+    val f = File(p)
+    if (f.isAbsolute) f else File(signingPropsFile?.parentFile, p)
 }
 val hasSigning: Boolean = keystore?.isFile == true
 
