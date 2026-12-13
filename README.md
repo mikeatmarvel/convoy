@@ -1,4 +1,4 @@
-# Convoy: Family & Friend Locator
+# Convoy – Family Locator
 
 Package: `com.marvelapps.convoy`
 
