@@ -2,13 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../state/app_state.dart';
+import 'car_convoys.dart';
 import 'theme.dart';
 
 Future<void> openAddCar(BuildContext context, {String? code}) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => AddCarPage(initialCode: code)));
 
-/// Scan the QR on the car screen (or type its code), name the car, and share it with a circle.
+/// Scan the QR on the car screen (or type its code). The scan flow then asks who can see it.
 class AddCarPage extends StatefulWidget {
   const AddCarPage({super.key, this.initialCode});
   final String? initialCode;
@@ -20,8 +20,6 @@ class _AddCarPageState extends State<AddCarPage> {
   final _code = TextEditingController();
   final _name = TextEditingController();
   late bool _scanning = widget.initialCode == null && !kIsWeb;
-  bool _shareWithCircle = true;
-  bool _busy = false;
   String? _error;
 
   @override
@@ -39,43 +37,22 @@ class _AddCarPageState extends State<AddCarPage> {
     return c.length == 8 ? c : null;
   }
 
-  Future<void> _claim() async {
+  void _claim() {
     final code = _extract(_code.text);
     if (code == null) {
       setState(() => _error = 'Enter the 8-character code shown on the car.');
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final s = AppState.instance;
-      final res = await s.claimCar(code,
-          name: _name.text.trim().isEmpty ? null : _name.text.trim(),
-          shareWithCircle: _shareWithCircle ? s.selectedCircleId : null);
-      if (!mounted) return;
-      final moved = res['movedFromAnotherAccount'] == true;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('${res['name']} added${moved ? ' (moved from another account)' : ''}'),
-      ));
-      Navigator.pop(context);
-    } catch (e) {
-      setState(() => _error = e.toString().contains('expired')
-          ? 'That code expired. Tap "New code" on the car.'
-          : "Couldn't add that car. Check the code and try again.");
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final name = _name.text.trim();
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => CarScanPage(code: code, name: name.isEmpty ? null : name)));
   }
 
   @override
   Widget build(BuildContext context) {
-    final circle = AppState.instance.selectedCircle;
     return Scaffold(
       appBar: AppBar(title: const Text('Add a car')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        const Text('On the car screen, open Convoy and tap +. A code appears.'),
+        const Text('On the car screen, open Convoy and tap +. A code appears. Use this for a new car, or to change who can see one of yours.'),
         const SizedBox(height: 16),
         if (_scanning)
           ClipRRect(
@@ -116,18 +93,10 @@ class _AddCarPageState extends State<AddCarPage> {
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Name (optional)', hintText: "e.g. Mike's Blazer", border: OutlineInputBorder()),
           ),
-          if (circle != null)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _shareWithCircle,
-              onChanged: (v) => setState(() => _shareWithCircle = v ?? false),
-              title: Text('Show this car to ${circle.name}'),
-              subtitle: const Text('You can change this per circle later'),
-            ),
           const SizedBox(height: 8),
           FilledButton(
-            onPressed: _busy ? null : _claim,
-            child: const Padding(padding: EdgeInsets.all(14), child: Text('Add car')),
+            onPressed: _claim,
+            child: const Padding(padding: EdgeInsets.all(14), child: Text('Continue')),
           ),
           if (_error != null)
             Padding(

@@ -80,7 +80,7 @@ class LocationSharing extends ChangeNotifier {
           intervalDuration: const Duration(seconds: 15),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: 'Sharing your location',
-            notificationText: 'Your circle can see where you are. Turn off any time in Convoy.',
+            notificationText: 'Your convoy can see where you are. Turn off any time in Convoy.',
             enableWakeLock: true,
           ),
         ),

@@ -93,7 +93,7 @@ class _NoMapState extends State<_NoMap> implements FleetMapHandle {
             Text('The map is on iPhone and the web for now',
                 style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
             const SizedBox(height: 4),
-            Text('You can still add cars, manage circles and see everyone\'s status below.',
+            Text('You can still add cars, manage convoys and see everyone\'s status below.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                 textAlign: TextAlign.center),
           ]),

@@ -25,16 +25,19 @@ import com.marvelapps.convoy.data.FleetRepository
 import com.marvelapps.convoy.data.Vehicle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * The whole app: a MapLibre map with every vehicle on your account as a live pin,
- * a compact vehicle list, and a + button to add this car.
+ * The whole app: a MapLibre map with everyone in the owner's convoys as live pins, a compact list
+ * headed by "Showing: <convoy>", and a + button. The car never decides who sees what; + only shows
+ * QR codes, and the phone that scans one makes the choice.
  */
 class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
     private val renderer = MapRenderer(carContext)
+    private var allVehicles: List<Vehicle> = emptyList()
     private var vehicles: List<Vehicle> = emptyList()
 
     // Pins move every fix on the surface; the template (list text) refreshes sparingly.
@@ -57,13 +60,26 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    FleetRepository.vehicles.collect { map ->
-                        vehicles = map.values.sortedWith(
-                            compareByDescending<Vehicle> { it.isThisCar }.thenBy { it.isPerson }.thenBy { it.name.lowercase() }
-                        )
-                        renderer.setVehicles(vehicles)
-                        maybeInvalidate()
-                    }
+                    combine(
+                        FleetRepository.vehicles,
+                        FleetRepository.membership,
+                        FleetRepository.selectedConvoy,
+                    ) { map, membership, selected -> Triple(map, membership, selected) }
+                        .collect { (map, membership, selected) ->
+                            allVehicles = map.values.sortedWith(
+                                compareByDescending<Vehicle> { it.isThisCar }.thenBy { it.isPerson }.thenBy { it.name.lowercase() }
+                            )
+                            // "Showing: Family" narrows the view. This car and the owner's phone always show;
+                            // so do the owner's own cars that aren't in any convoy.
+                            vehicles = if (selected == null) allVehicles else allVehicles.filter { v ->
+                                v.isThisCar || v.isOwnerPhone || membership[v.id]?.contains(selected) ?: true
+                            }
+                            renderer.setVehicles(vehicles)
+                            maybeInvalidate()
+                        }
+                }
+                launch {
+                    FleetRepository.convoys.collect { maybeInvalidate() }
                 }
                 launch {
                     // Keep "Parked · 5 min ago" honest.
@@ -80,7 +96,8 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun signature(): String {
         val now = System.currentTimeMillis()
-        return vehicles.joinToString("|") { "${it.id}:${it.name}:${it.status(now, "")}" }
+        return "${FleetRepository.selectedConvoy.value}:${FleetRepository.convoys.value}|" +
+            vehicles.joinToString("|") { "${it.id}:${it.name}:${it.status(now, "")}" }
     }
 
     private fun maybeInvalidate() {
@@ -108,6 +125,24 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
         val waiting = carContext.getString(R.string.waiting_gps)
 
         val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
+
+        // Which convoy the map is showing. Tapping it switches the view, never who can see this car.
+        val convoys = FleetRepository.convoys.value
+        if (convoys.isNotEmpty()) {
+            val selected = FleetRepository.selectedConvoy.value
+            val label = selected?.let { convoys[it] } ?: carContext.getString(R.string.all_convoys)
+            val people = vehicles.count { it.isPerson && !it.isOwnerPhone }
+            val cars = vehicles.count { !it.isPerson }
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.showing, label))
+                    .addText(carContext.getString(R.string.showing_counts, people, cars))
+                    .setImage(icon(R.drawable.ic_person, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(ConvoyPickerScreen(carContext)) }
+                    .build()
+            )
+        }
         vehicles.forEach { v ->
             val title = when {
                 v.isThisCar -> "${v.name} (${carContext.getString(R.string.this_car)})"
@@ -143,7 +178,12 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             .addAction(
                 Action.Builder()
                     .setIcon(icon(R.drawable.ic_add))
-                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext)) }
+                    .setOnClickListener {
+                        // Not on an account yet: straight to the QR. Otherwise: share / add another / sold.
+                        screenManager.push(
+                            if (FleetRepository.ownerId.value == null) AddVehicleScreen(carContext) else CarMenuScreen(carContext)
+                        )
+                    }
                     .build()
             )
             .build()

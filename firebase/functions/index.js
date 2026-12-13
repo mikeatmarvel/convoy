@@ -3,7 +3,7 @@
 // Accounts are phone numbers (Firebase phone auth). Cars never log in: they sign in anonymously
 // and get linked to a phone number by scanning a QR code (claimCar).
 //
-// Circles work like Life360: people join with an invite code, and each member decides per
+// Convoys (stored as "circles") work like Life360: people join with an invite code, and each member decides per
 // circle whether to share their phone's location. Car owners can add their cars to a circle.
 //
 // Rules can't loop over circles, so these functions keep a per-viewer index:
@@ -49,7 +49,7 @@ function randomCode(len) {
 
 async function requireMember(circleId, uid) {
   const m = await val(`circleMembers/${circleId}/${uid}`);
-  if (!m) throw new HttpsError("permission-denied", "You're not in that circle.");
+  if (!m) throw new HttpsError("permission-denied", "You're not in that convoy.");
   return m;
 }
 
@@ -68,17 +68,28 @@ async function recomputeUser(uid) {
   const vis = {};
   let selfSharing = false;
   let selfName = null;
+  const names = {};
+  const add = (id, entry, c) => {
+    vis[id] = vis[id] || entry;
+    vis[id].in = Object.assign(vis[id].in || {}, { [c]: true });
+  };
   for (const c of circles) {
-    const [members, cars] = await Promise.all([val(`circleMembers/${c}`), val(`circleCars/${c}`)]);
+    const [members, cars, circleName] = await Promise.all([
+      val(`circleMembers/${c}`), val(`circleCars/${c}`), val(`circles/${c}/name`),
+    ]);
+    names[c] = circleName || "Convoy";
     for (const [m, info] of Object.entries(members || {})) {
       if (m === uid) { selfSharing = selfSharing || !!info.sharing; selfName = info.name; continue; }
-      if (info.sharing) vis[m] = { t: "p", name: info.name || "Member" };
+      if (info.sharing) add(m, { t: "p", name: info.name || "Member" }, c);
     }
-    for (const car of Object.keys(cars || {})) vis[car] = { t: "c" };
+    for (const car of Object.keys(cars || {})) add(car, { t: "c" }, c);
   }
   // The viewer's own phone is included so their cars can show it. Phones skip their own entry.
   if (selfSharing) vis[uid] = { t: "p", name: selfName || "Me", self: true };
-  await db.ref(`visibleTo/${uid}`).set(Object.keys(vis).length ? vis : null);
+  await db.ref().update({
+    [`visibleTo/${uid}`]: Object.keys(vis).length ? vis : null,
+    [`convoyNames/${uid}`]: Object.keys(names).length ? names : null, // the car's "Showing:" switcher
+  });
 }
 
 async function recomputeCircle(circleId) {
@@ -130,7 +141,7 @@ async function newCircle(uid, name, sharing) {
 
 exports.createCircle = onCall(async (req) => {
   const uid = requirePhoneUser(req);
-  const name = cleanName(req.data && req.data.name) || "My circle";
+  const name = cleanName(req.data && req.data.name) || "My convoy";
   return newCircle(uid, name, req.data && req.data.sharing);
 });
 
@@ -210,58 +221,191 @@ async function unshareCarEverywhere(carId, updates) {
   updates[`carCircles/${carId}`] = null;
 }
 
+// The convoys a car could be in, for the "Who can see this car?" picker: the owner's own convoys
+// plus any convoy the car joined through an approved request.
+async function convoysForCar(uid, carId) {
+  const mine = Object.keys((await val(`userCircles/${uid}`)) || {});
+  const current = (await val(`carCircles/${carId}`)) || {};
+  const ids = [...new Set([...mine, ...Object.keys(current)])];
+  return Promise.all(ids.map(async (c) => {
+    const [name, members, cars] = await Promise.all([val(`circles/${c}/name`), val(`circleMembers/${c}`), val(`circleCars/${c}`)]);
+    return {
+      id: c,
+      name: name || "Convoy",
+      people: Object.keys(members || {}).length,
+      cars: Object.keys(cars || {}).filter((k) => k !== carId).length,
+      checked: !!current[c],
+      member: mine.includes(c),
+    };
+  }));
+}
+
+async function sharedConvoys(a, b) {
+  const mine = Object.keys((await val(`userCircles/${a}`)) || {});
+  const theirs = (await val(`userCircles/${b}`)) || {};
+  return mine.filter((c) => theirs[c]);
+}
+
+async function pushTo(uid, title, body, data = {}) {
+  const tokens = Object.keys((await val(`fcmTokens/${uid}`)) || {});
+  if (!tokens.length) return;
+  await admin.messaging().sendEachForMulticast({ tokens, notification: { title, body }, data }).catch(() => {});
+}
+
+// Scanning a car's QR. Three outcomes, each with its own screen on the phone:
+//   status "mine"        – the car is (now) on your account → "Who can see this car?"
+//   status "member"      – it's on the account of someone in one of your convoys → ask them to share it
+//   status "other"       – it's on a stranger's account → explicit "Move to my account?" (confirmMove)
+// A car is never moved off someone's account without that confirmation, and they're told when it is.
 exports.claimCar = onCall(async (req) => {
   const uid = requirePhoneUser(req);
-  const code = String((req.data && req.data.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const data = req.data || {};
+  const code = String(data.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (code.length !== 8) throw new HttpsError("invalid-argument", "That code doesn't look right.");
 
   const claimRef = db.ref(`claims/${code}`);
   const claim = (await claimRef.get()).val();
-  if (!claim) throw new HttpsError("not-found", "Code not found. Tap “New code” on the car.");
+  if (!claim) throw new HttpsError("not-found", "Code not found. Tap + on the car for a new one.");
   const { carId, createdAt, name } = claim;
   if (!carId || Date.now() - createdAt > CODE_TTL_MS) {
     await claimRef.remove();
-    throw new HttpsError("deadline-exceeded", "That code expired. Tap “New code” on the car.");
+    throw new HttpsError("deadline-exceeded", "That code expired. Tap + on the car for a new one.");
   }
 
   const prevOwner = await val(`cars/${carId}/owner`);
-  const finalName = cleanName(req.data && req.data.name) || cleanName(name) || "My car";
+  const carName = (await val(`cars/${carId}/name`)) || cleanName(name) || "This car";
+
+  if (prevOwner && prevOwner !== uid && !data.confirmMove) {
+    // Don't touch anything yet; the code stays valid so the person can confirm or ask.
+    const shared = await sharedConvoys(uid, prevOwner);
+    if (shared.length) {
+      const ownerName = (await val(`circleMembers/${shared[0]}/${prevOwner}/name`)) || "The owner";
+      const current = (await val(`carCircles/${carId}`)) || {};
+      const mine = await Promise.all(Object.keys((await val(`userCircles/${uid}`)) || {}).map(async (c) => ({
+        id: c, name: (await val(`circles/${c}/name`)) || "Convoy", checked: !!current[c],
+      })));
+      return { status: "member", carId, name: carName, ownerName, convoys: mine };
+    }
+    return { status: "other", carId, name: carName };
+  }
+
+  const finalName = prevOwner === uid ? carName : (cleanName(data.name) || cleanName(name) || "My car");
   const updates = {};
-  if (prevOwner && prevOwner !== uid) {
+  const moved = Boolean(prevOwner && prevOwner !== uid);
+  if (moved) {
     updates[`owners/${prevOwner}/cars/${carId}`] = null;
-    await unshareCarEverywhere(carId, updates); // a sold car leaves the old owner's circles
+    await unshareCarEverywhere(carId, updates); // a sold car leaves the old owner's convoys
   }
   updates[`cars/${carId}/owner`] = uid;
   updates[`cars/${carId}/name`] = finalName;
-  updates[`cars/${carId}/addedAt`] = TS;
+  if (prevOwner !== uid) updates[`cars/${carId}/addedAt`] = TS;
   updates[`owners/${uid}/cars/${carId}`] = true;
-  updates[`claims/${code}`] = null; // the car listens for this delete as its "added" signal
+  updates[`claims/${code}`] = null; // the car listens for this delete as its "done" signal
 
-  // First car from a QR scan: give the person a "Family" circle so the car has somewhere to show up,
-  // instead of making them stop and set one up first.
-  let circleId = req.data && req.data.shareWithCircle;
+  // A brand-new car with nowhere to show up: give it a "Family" convoy, or the person's only convoy,
+  // pre-checked. The phone then asks "Who can see this car?" so nothing is decided silently.
   let createdCircle = null;
-  if (!circleId && req.data && req.data.ensureCircle) {
+  if (prevOwner !== uid) {
     const mine = Object.keys((await val(`userCircles/${uid}`)) || {});
-    if (mine.length) {
-      circleId = mine[0];
-    } else {
+    let preselect = null;
+    if (!mine.length && data.ensureCircle) {
       createdCircle = await newCircle(uid, "Family", false);
-      circleId = createdCircle.circleId;
+      preselect = createdCircle.circleId;
+    } else if (mine.length === 1) {
+      preselect = mine[0];
+    }
+    if (preselect) {
+      updates[`circleCars/${preselect}/${carId}`] = { addedBy: uid };
+      updates[`carCircles/${carId}/${preselect}`] = true;
     }
   }
-  if (circleId && (await val(`circleMembers/${circleId}/${uid}`))) {
-    updates[`circleCars/${circleId}/${carId}`] = { addedBy: uid };
-    updates[`carCircles/${carId}/${circleId}`] = true;
-  }
   await db.ref().update(updates);
+  if (moved) await pushTo(prevOwner, "Convoy", `${carName} was moved to another account.`);
+
   return {
+    status: "mine",
     carId,
     name: finalName,
-    movedFromAnotherAccount: Boolean(prevOwner && prevOwner !== uid),
-    circleId: circleId || null,
+    isNew: prevOwner !== uid,
+    movedFromAnotherAccount: moved,
     createdCircle: createdCircle ? { name: "Family", inviteCode: createdCircle.inviteCode } : null,
+    convoys: await convoysForCar(uid, carId),
   };
+});
+
+// The phone's "Who can see this car?" list, opened from the car's details.
+exports.carConvoys = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  if ((await val(`cars/${carId}/owner`)) !== uid) throw new HttpsError("permission-denied", "That car isn't on your account.");
+  return { convoys: await convoysForCar(uid, carId) };
+});
+
+// Save the picker: the car is in exactly the checked convoys. Owner only. You can add it to your own
+// convoys, and remove it from any convoy (including ones it joined through a request).
+exports.setCarConvoys = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  const want = new Set(((req.data && req.data.convoyIds) || []).map(String));
+  if ((await val(`cars/${carId}/owner`)) !== uid) throw new HttpsError("permission-denied", "That car isn't on your account.");
+  const mine = (await val(`userCircles/${uid}`)) || {};
+  const current = (await val(`carCircles/${carId}`)) || {};
+  const updates = {};
+  for (const c of want) {
+    if (current[c]) continue;
+    if (!mine[c]) throw new HttpsError("permission-denied", "You can only add it to your own convoys.");
+    updates[`circleCars/${c}/${carId}`] = { addedBy: uid };
+    updates[`carCircles/${carId}/${c}`] = true;
+  }
+  for (const c of Object.keys(current)) {
+    if (want.has(c)) continue;
+    updates[`circleCars/${c}/${carId}`] = null;
+    updates[`carCircles/${carId}/${c}`] = null;
+    updates[`placeState/${c}/${carId}`] = null;
+  }
+  if (Object.keys(updates).length) await db.ref().update(updates);
+  return { ok: true };
+});
+
+// "Ask Sarah to share Blazer with Hockey carpool." Only between people who already share a convoy.
+exports.requestCarShare = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  const convoyId = String((req.data && req.data.convoyId) || "");
+  const me = await requireMember(convoyId, uid);
+  const owner = await val(`cars/${carId}/owner`);
+  if (!owner || owner === uid) throw new HttpsError("failed-precondition", "That car is already yours.");
+  if (!(await sharedConvoys(uid, owner)).length) throw new HttpsError("permission-denied", "You can only ask people in your convoys.");
+  if (await val(`carCircles/${carId}/${convoyId}`)) return { ok: true, already: true };
+  const [carName, convoyName] = await Promise.all([val(`cars/${carId}/name`), val(`circles/${convoyId}/name`)]);
+  const requestId = `${carId}_${convoyId}`;
+  await db.ref(`carRequests/${owner}/${requestId}`).set({
+    carId, carName: carName || "Your car", convoyId, convoyName: convoyName || "a convoy",
+    from: uid, fromName: me.name || "Someone", at: TS,
+  });
+  await pushTo(owner, "Convoy", `${me.name || "Someone"} asked you to share ${carName || "your car"} with ${convoyName || "a convoy"}.`, { requestId });
+  return { ok: true };
+});
+
+exports.answerCarShare = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const requestId = String((req.data && req.data.requestId) || "");
+  const r = await val(`carRequests/${uid}/${requestId}`);
+  if (!r) throw new HttpsError("not-found", "That request is gone.");
+  const updates = { [`carRequests/${uid}/${requestId}`]: null };
+  const approve = !!(req.data && req.data.approve);
+  const stillMine = (await val(`cars/${r.carId}/owner`)) === uid;
+  const convoyExists = !!(await val(`circles/${r.convoyId}/name`));
+  if (approve && stillMine && convoyExists) {
+    updates[`circleCars/${r.convoyId}/${r.carId}`] = { addedBy: uid, requestedBy: r.from };
+    updates[`carCircles/${r.carId}/${r.convoyId}`] = true;
+  }
+  await db.ref().update(updates);
+  if (approve && stillMine && convoyExists) {
+    const ownerName = (await val(`users/${uid}/name`)) || "The owner";
+    await notifyCircle(r.convoyId, uid, `${ownerName} shared ${r.carName} with ${r.convoyName}.`);
+  }
+  return { ok: true };
 });
 
 exports.removeCar = onCall(async (req) => {
@@ -275,6 +419,7 @@ exports.removeCar = onCall(async (req) => {
     [`locations/${carId}`]: null,
   };
   await unshareCarEverywhere(carId, updates);
+  for (const id of Object.keys((await val(`carRequests/${uid}`)) || {})) if (id.startsWith(`${carId}_`)) updates[`carRequests/${uid}/${id}`] = null;
   await db.ref().update(updates);
   return { ok: true };
 });

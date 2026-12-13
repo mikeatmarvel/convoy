@@ -18,7 +18,7 @@ class _NamePageState extends State<NamePage> {
   Widget build(BuildContext context) {
     return _OnboardingScaffold(
       title: "What's your name?",
-      subtitle: 'This is how you show up to people in your circles.',
+      subtitle: 'This is how you show up to people in your convoys.',
       children: [
         TextField(
           controller: _name,
@@ -52,12 +52,12 @@ class FirstCirclePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _OnboardingScaffold(
-      title: 'Set up your circle',
-      subtitle: 'A circle is the group that can see each other and share cars. Most people start with "Family".',
+      title: 'Set up your convoy',
+      subtitle: 'A convoy is the group that can see each other and share cars. Most people start with "Family".',
       children: [
         FilledButton.icon(
           icon: const Icon(Icons.group_add),
-          label: const Padding(padding: EdgeInsets.all(14), child: Text('Create a circle')),
+          label: const Padding(padding: EdgeInsets.all(14), child: Text('Create a convoy')),
           onPressed: () => showCreateCircleDialog(context),
         ),
         const SizedBox(height: 12),
@@ -72,19 +72,19 @@ class FirstCirclePage extends StatelessWidget {
 }
 
 Future<void> showCreateCircleDialog(BuildContext context) async {
-  final name = await _prompt(context, title: 'Name your circle', label: 'Circle name', initial: 'Family');
+  final name = await _prompt(context, title: 'Name your convoy', label: 'Convoy name', initial: 'Family');
   if (name == null || name.isEmpty || !context.mounted) return;
   final share = await askToShareLocation(context, circleName: name);
   try {
     final code = await AppState.instance.createCircle(name, sharing: share);
     if (context.mounted) await showInviteCode(context, name, code);
   } catch (e) {
-    if (context.mounted) _snack(context, 'Could not create the circle.');
+    if (context.mounted) _snack(context, 'Could not create the convoy.');
   }
 }
 
 Future<void> showJoinCircleDialog(BuildContext context) async {
-  final code = await _prompt(context, title: 'Join a circle', label: 'Invite code', caps: true);
+  final code = await _prompt(context, title: 'Join a convoy', label: 'Invite code', caps: true);
   if (code == null || code.isEmpty || !context.mounted) return;
   // Ask about sharing after we know which circle it is.
   try {

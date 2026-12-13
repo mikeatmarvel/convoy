@@ -12,7 +12,7 @@ class ActivityPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final circle = AppState.instance.circles[circleId];
     return Scaffold(
-      appBar: AppBar(title: Text('${circle?.name ?? 'Circle'} activity')),
+      appBar: AppBar(title: Text('${circle?.name ?? 'Convoy'} activity')),
       body: StreamBuilder<List<ActivityItem>>(
         stream: AppState.instance.activity(circleId),
         builder: (context, snap) {

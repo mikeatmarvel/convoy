@@ -153,6 +153,18 @@
           ".validate": "newData.isBoolean()"
         }
       }
+    },
+    "carRequests": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "convoyNames": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('cars').child(auth.uid).child('owner').val() === $uid)",
+        ".write": false
+      }
     }
   }
 }

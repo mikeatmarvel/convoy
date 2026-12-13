@@ -37,10 +37,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Shown after tapping +. Puts a QR code on the car screen; the owner scans it with their phone,
- * signs in with their phone number, and this car joins their account. No typing in the car.
+ * Puts a QR code on the car screen. Every decision happens on the phone that scans it; the car
+ * makes no choices. The same code serves three purposes, which only change the words here:
+ *  - ADD: this car isn't on an account yet.
+ *  - SHARE: the owner picks which convoys can see this car.
+ *  - TRANSFER: a new owner scans and confirms "Move to my account" on their phone.
  */
-class AddVehicleScreen(carContext: CarContext) : Screen(carContext) {
+class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD) : Screen(carContext) {
+
+    enum class Mode(val title: Int, val scanText: Int, val success: Int) {
+        ADD(R.string.add_title, R.string.add_scan_text, R.string.add_success),
+        SHARE(R.string.share_title, R.string.share_scan_text, R.string.share_success),
+        TRANSFER(R.string.transfer_title, R.string.transfer_scan_text, R.string.transfer_success),
+    }
 
     private var code: String? = null
     private var qr: Bitmap? = null
@@ -87,7 +96,7 @@ class AddVehicleScreen(carContext: CarContext) : Screen(carContext) {
             if (snap.exists()) {
                 seen = true
             } else if (seen && c == code && deletingCode != c) {
-                CarToast.makeText(carContext, R.string.add_success, CarToast.LENGTH_LONG).show()
+                CarToast.makeText(carContext, mode.success, CarToast.LENGTH_LONG).show()
                 code = null
                 screenManager.pop()
             }
@@ -109,7 +118,7 @@ class AddVehicleScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         if (failed) {
             return MessageTemplate.Builder(carContext.getString(R.string.add_offline))
-                .setTitle(carContext.getString(R.string.add_title))
+                .setTitle(carContext.getString(mode.title))
                 .setHeaderAction(Action.BACK)
                 .addAction(Action.Builder().setTitle(carContext.getString(R.string.retry)).setOnClickListener { newCode() }.build())
                 .build()
@@ -122,18 +131,10 @@ class AddVehicleScreen(carContext: CarContext) : Screen(carContext) {
             pane.setLoading(true)
         } else {
             pane.setImage(CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build())
-            if (FleetRepository.ownerId.value != null) {
-                pane.addRow(
-                    Row.Builder()
-                        .setTitle(carContext.getString(R.string.add_owned_title))
-                        .addText(carContext.getString(R.string.add_owned_text))
-                        .build()
-                )
-            }
             pane.addRow(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.add_scan_title))
-                    .addText(carContext.getString(R.string.add_scan_text))
+                    .addText(carContext.getString(mode.scanText))
                     .build()
             )
             pane.addRow(
@@ -151,7 +152,7 @@ class AddVehicleScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         return PaneTemplate.Builder(pane.build())
-            .setTitle(carContext.getString(R.string.add_title))
+            .setTitle(carContext.getString(mode.title))
             .setHeaderAction(Action.BACK)
             .build()
     }

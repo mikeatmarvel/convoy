@@ -18,7 +18,7 @@ class CirclePage extends StatelessWidget {
       listenable: s,
       builder: (context, _) {
         final c = s.circles[circleId];
-        if (c == null) return const Scaffold(body: Center(child: Text('You left this circle.')));
+        if (c == null) return const Scaffold(body: Center(child: Text('You left this convoy.')));
         final me = c.members[s.uid];
         final myCars = s.pins.values.where((p) => p.isMine).toList()..sort((a, b) => a.name.compareTo(b.name));
         final otherCars = c.cars.keys.where((id) => !s.myCarIds.contains(id)).map((id) => s.pins[id]).whereType<Pin>().toList();
@@ -30,7 +30,7 @@ class CirclePage extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.share_location),
               title: Text('Share my location with ${c.name}'),
-              subtitle: Text(me?.sharing == true ? 'People in this circle can see you' : 'Paused — they see "Location paused"'),
+              subtitle: Text(me?.sharing == true ? 'People in this convoy can see you' : 'Paused — they see "Location paused"'),
               value: me?.sharing == true,
               onChanged: (on) async {
                 if (on) {
@@ -43,7 +43,7 @@ class CirclePage extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.notifications_active_outlined),
               title: const Text('Place alerts'),
-              subtitle: const Text('Arrivals and departures for this circle'),
+              subtitle: const Text('Arrivals and departures for this convoy'),
               value: me?.notify ?? true,
               onChanged: (on) => s.setNotify(c.id, on),
             ),
@@ -69,7 +69,7 @@ class CirclePage extends StatelessWidget {
               onTap: () => showInviteCode(context, c.name, c.inviteCode),
             ),
 
-            _Header('Cars in this circle'),
+            _Header('Cars in this convoy'),
             if (myCars.isEmpty && otherCars.isEmpty)
               const ListTile(title: Text('No cars yet'), subtitle: Text('Add a car from the map with the + button.')),
             for (final car in myCars)
@@ -111,7 +111,7 @@ class CirclePage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.logout),
-                label: const Text('Leave circle'),
+                label: const Text('Leave convoy'),
                 style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
                 onPressed: () async {
                   final ok = await _confirm(context, 'Leave ${c.name}?',
@@ -162,7 +162,7 @@ class CirclePage extends StatelessWidget {
       if (name != null && name.isNotEmpty) await s.renameCar(car.id, name);
     } else if (action == 'remove') {
       final ok = await _confirm(context, 'Remove ${car.name}?',
-          'It will stop sharing its location with you and your circles. Re-add it by scanning its code again.');
+          'It will stop sharing its location with you and your convoys. Re-add it by scanning its code again.');
       if (ok) await s.removeCar(car.id);
     }
   }

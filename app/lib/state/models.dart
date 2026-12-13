@@ -127,3 +127,21 @@ String timeAgo(int ts, [int? now]) {
 }
 
 String speedText(double mps) => '${(mps * 2.23694).round()} mph';
+
+/// "Sarah asked you to share Blazer with Hockey carpool."
+class CarShareRequest {
+  CarShareRequest({required this.id, required this.carName, required this.convoyName, required this.fromName, required this.at});
+  final String id;
+  final String carName;
+  final String convoyName;
+  final String fromName;
+  final int at;
+
+  factory CarShareRequest.fromMap(String id, Map m) => CarShareRequest(
+        id: id,
+        carName: (m['carName'] as String?) ?? 'Your car',
+        convoyName: (m['convoyName'] as String?) ?? 'a convoy',
+        fromName: (m['fromName'] as String?) ?? 'Someone',
+        at: (m['at'] as num?)?.toInt() ?? 0,
+      );
+}

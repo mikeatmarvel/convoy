@@ -29,22 +29,22 @@ Future<bool> askToShareLocation(BuildContext context, {required String circleNam
               const SizedBox(height: 8),
               Text(
                 memberCount == null
-                    ? 'Only people in this circle will see it.'
-                    : 'Only the $memberCount people in this circle will see it.',
+                    ? 'Only people in this convoy will see it.'
+                    : 'Only the $memberCount people in this convoy will see it.',
                 style: t.bodyMedium,
               ),
               const SizedBox(height: 12),
               row(Icons.place_outlined, 'Your live location', 'Where you are, updated as you move'),
               row(Icons.battery_5_bar_outlined, 'Battery and speed', 'So they know if your phone is about to die or you\'re driving'),
-              row(Icons.notifications_outlined, 'Place alerts', 'Like "arrived at Home" for places the circle saves'),
+              row(Icons.notifications_outlined, 'Place alerts', 'Like "arrived at Home" for places the convoy saves'),
               if (!kIsWeb)
                 row(Icons.lock_clock_outlined, 'Choose "Allow all the time"',
-                    'That keeps your circle up to date when the app is closed. You can pick "While using" instead.'),
+                    'That keeps your convoy up to date when the app is closed. You can pick "While using" instead.'),
               if (kIsWeb)
                 row(Icons.web_outlined, 'On the web, sharing runs only while this page is open',
                     'Install the iPhone or Android app for sharing in the background.'),
               const SizedBox(height: 8),
-              Text('You can stop sharing with any circle at any time.', style: t.bodySmall),
+              Text('You can stop sharing with any convoy at any time.', style: t.bodySmall),
               const SizedBox(height: 16),
               FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Padding(padding: EdgeInsets.all(12), child: Text('Share my location'))),
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),

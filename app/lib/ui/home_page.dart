@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../state/models.dart';
 import 'activity_page.dart';
 import 'add_car_page.dart';
+import 'car_convoys.dart';
 import 'circle_page.dart';
 import 'map/fleet_map.dart';
 import 'onboarding_pages.dart';
@@ -57,6 +58,8 @@ class _HomePageState extends State<HomePage> {
                       onTap: circle == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ActivityPage(circleId: circle.id))),
                     ),
                   ]),
+                  for (final r in _state.carRequests.take(2))
+                    Padding(padding: const EdgeInsets.only(top: 10), child: CarShareRequestBanner(request: r)),
                   if (circle != null && !_state.sharingWith(circle.id))
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
@@ -141,7 +144,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ListTile(
             leading: const Icon(Icons.group_add_outlined),
-            title: const Text('Create or join another circle'),
+            title: const Text('Create or join another convoy'),
             onTap: () {
               Navigator.pop(ctx);
               _createOrJoin();
@@ -157,7 +160,7 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.group_add), title: const Text('Create a circle'), onTap: () {
+          ListTile(leading: const Icon(Icons.group_add), title: const Text('Create a convoy'), onTap: () {
             Navigator.pop(ctx);
             showCreateCircleDialog(context);
           }),
@@ -186,7 +189,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 16),
             Text('Radius: ${radius.round()} m'),
             Slider(value: radius, min: 50, max: 1000, divisions: 19, onChanged: (v) => setD(() => radius = v)),
-            const Text('Everyone in the circle gets an alert when people or cars arrive or leave.', style: TextStyle(fontSize: 12)),
+            const Text('Everyone in the convoy gets an alert when people or cars arrive or leave.', style: TextStyle(fontSize: 12)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -221,7 +224,7 @@ class _CircleSwitcher extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(c?.name ?? 'Circle', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            Text(c?.name ?? 'Convoy', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
             const Icon(Icons.expand_more),
           ]),
         ),
@@ -303,7 +306,14 @@ class _PeopleSheet extends StatelessWidget {
               leading: _Avatar(icon: Icons.directions_car, color: car.isMoving(now) ? PinColors.carMoving : PinColors.carParked),
               title: Text(car.name),
               subtitle: Text(_carStatus(car, now)),
-              trailing: car.isMine ? const Icon(Icons.verified_user_outlined, size: 18) : null,
+              trailing: car.isMine
+                  ? IconButton(
+                      tooltip: 'Who can see this car',
+                      icon: const Icon(Icons.group_outlined),
+                      onPressed: () => Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => WhoCanSeeCarPage(carId: car.id, carName: car.name))),
+                    )
+                  : null,
               onTap: () => onTapPin(car.id),
             ),
           if (cars.isEmpty)
@@ -321,7 +331,7 @@ class _PeopleSheet extends StatelessWidget {
     final place = state.placeFor(p);
     final String status;
     if (p.isMe && !sharing) {
-      status = 'Not sharing with this circle';
+      status = 'Not sharing with this convoy';
     } else if (!p.hasFix) {
       status = 'Waiting for location…';
     } else if (p.isMoving(now)) {

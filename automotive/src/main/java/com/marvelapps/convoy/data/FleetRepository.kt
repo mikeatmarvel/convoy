@@ -57,7 +57,19 @@ object FleetRepository {
     private var visibleSub: Subscription? = null
     private val carSubs = mutableMapOf<String, List<Subscription>>()
     private val personSubs = mutableMapOf<String, Subscription>()
+    private var namesSub: Subscription? = null
     private var ownerCarIds = emptySet<String>()
+
+    /** The owner's convoys (id → name), for the "Showing:" switcher. */
+    private val _convoys = MutableStateFlow<Map<String, String>>(emptyMap())
+    val convoys: StateFlow<Map<String, String>> = _convoys
+
+    /** Which of the owner's convoys each person/car is visible through. */
+    private val _membership = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    val membership: StateFlow<Map<String, Set<String>>> = _membership
+
+    /** The convoy the car is showing; null = all of them. Viewing only: it never changes who sees what. */
+    val selectedConvoy = MutableStateFlow<String?>(null)
     private var circleCarIds = emptySet<String>()
 
     suspend fun ensureSignedIn(): String {
@@ -99,8 +111,13 @@ object FleetRepository {
         _ownerId.value = owner
         fleetSub?.remove()
         visibleSub?.remove()
+        namesSub?.remove()
         fleetSub = null
         visibleSub = null
+        namesSub = null
+        _convoys.value = emptyMap()
+        _membership.value = emptyMap()
+        selectedConvoy.value = null
         ownerCarIds = emptySet()
         circleCarIds = emptySet()
         if (owner == null) {
@@ -113,14 +130,20 @@ object FleetRepository {
             ownerCarIds = snap.children.mapNotNull { it.key }.toSet()
             refreshCars()
         }
-        // Everything the owner can see through circles: people sharing with them (and the owner's
+        namesSub = db.getReference("convoyNames/$owner").listen { snap ->
+            _convoys.value = snap.children.mapNotNull { c -> c.key?.let { it to (c.getValue(String::class.java) ?: "Convoy") } }.toMap()
+            if (selectedConvoy.value !in _convoys.value.keys) selectedConvoy.value = null
+        }
+        // Everything the owner can see through convoys: people sharing with them (and the owner's
         // own phone if they share), plus cars other members added to those circles.
         visibleSub = db.getReference("visibleTo/$owner").listen { snap ->
             val people = mutableMapOf<String, String>()
             val ownerPhones = mutableSetOf<String>()
             val cars = mutableSetOf<String>()
+            val inConvoys = mutableMapOf<String, Set<String>>()
             snap.children.forEach { c ->
                 val id = c.key ?: return@forEach
+                inConvoys[id] = c.child("in").children.mapNotNull { it.key }.toSet()
                 when (c.child("t").getValue(String::class.java)) {
                     "p" -> {
                         people[id] = c.child("name").getValue(String::class.java) ?: "Member"
@@ -130,6 +153,7 @@ object FleetRepository {
                 }
             }
             circleCarIds = cars
+            _membership.value = inConvoys
             refreshCars()
             syncPeople(people, ownerPhones)
         }

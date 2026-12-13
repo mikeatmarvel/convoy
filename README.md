@@ -17,7 +17,7 @@ convoy/
 | | Car (AAOS) | Phone / web (Flutter) |
 |---|---|---|
 | Sign-in | Anonymous, automatic | Phone number (SMS code) |
-| Shares | Its GNSS position, always | The phone's location, **only to circles the user turns sharing on for** |
+| Shares | Its GNSS position, always | The phone's location, **only to convoys the user turns sharing on for** |
 | Sees | Its owner's cars + everything the owner can see through circles (people and cars) | Members sharing with them, cars in their circles, and their own cars |
 | Adds cars | Shows a QR code (tap **+**) | Scans it (or types the code). The web app opens straight to it when the QR is scanned with the camera |
 
@@ -25,7 +25,14 @@ convoy/
 - whether to share your location (members see "Location paused" when you don't), and
 - whether to get place alerts.
 
-Car owners decide which circles see each car.
+(In the app these groups are called **convoys**; the database still calls them `circles`.)
+
+**Cars in convoys.** A car belongs to one person, and only that person decides which convoys see it. The car itself never makes a choice:
+- **On the car:** the list starts with **Showing: Family**. Tapping it switches which convoy the car's map shows; it doesn't change who can see the car. **+** shows a QR code (straight away if the car isn't on an account yet; otherwise from a menu: *Choose who can see this car*, *Add another car*, *Sold this car or changed hands?*).
+- **On the phone, scanning that code leads to exactly one screen:**
+  - **Your car** → "Who can see Equinox EV?": tick convoys, Save. Also reachable from the group icon next to any of your cars.
+  - **A car owned by someone in one of your convoys** → "Ask Sarah to share Blazer?" She gets a request on her phone and approves or declines.
+  - **A car on a stranger's account** → "Move to my account?" needs an explicit confirmation; the previous owner is told it moved and it leaves their convoys. Cars are never moved silently.
 
 **Consent before permission.** The app never shows a system location prompt until the user has seen what's shared (location, battery, speed, place alerts), who sees it (the circle and its member count), and has tapped **Share my location**. After that the system prompts appear: "While using" first, then "Allow all the time". Turning sharing off in every circle stops the location stream and deletes the user's last position.
 
@@ -43,7 +50,9 @@ presence/{uid}                   { lat, lng, acc, speed, battery, charging, ts }
 locations/{carId}                { lat, lng, bearing, speed, acc, ts }             ← cars
 cars/{carId}                     { owner, name }
 owners/{uid}/cars/{carId}        true
-visibleTo/{viewer}/{target}      { t: p|c, name }   ← maintained by functions; rules check this
+visibleTo/{viewer}/{target}      { t: p|c, name, in: {c: true} }   ← maintained by functions; rules check this
+convoyNames/{uid}/{c}            name                ← for the car's "Showing:" switcher
+carRequests/{owner}/{id}         { carId, carName, convoyId, convoyName, from, fromName, at }
 ```
 Database rules can't loop over circles, so the Cloud Functions keep `visibleTo` up to date whenever membership, sharing or circle cars change. A viewer, and the viewer's cars, can read a person's `presence` or a car's `locations` only if that target is in their `visibleTo`.
 

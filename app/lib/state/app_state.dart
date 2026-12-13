@@ -28,6 +28,9 @@ class AppState extends ChangeNotifier {
   final Map<String, Pin> pins = {};
   final Set<String> myCarIds = {};
 
+  /// People asking me to share one of my cars with a convoy.
+  List<CarShareRequest> carRequests = [];
+
   final List<StreamSubscription> _rootSubs = [];
   final Map<String, List<StreamSubscription>> _circleSubs = {};
   final Map<String, List<StreamSubscription>> _pinSubs = {};
@@ -86,6 +89,13 @@ class AppState extends ChangeNotifier {
       _syncPins();
     }));
 
+    _rootSubs.add(_db.ref('carRequests/$uid').onValue.listen((e) {
+      final v = (e.snapshot.value as Map?) ?? {};
+      carRequests = v.entries.map((r) => CarShareRequest.fromMap(r.key as String, r.value as Map)).toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
+      notifyListeners();
+    }, onError: (_) {}));
+
     _rootSubs.add(_db.ref('presence/$uid').onValue.listen((e) {
       final v = e.snapshot.value as Map?;
       if (v != null) pins[uid!]!.applyLocation(v);
@@ -109,6 +119,7 @@ class AppState extends ChangeNotifier {
     circles.clear();
     pins.clear();
     myCarIds.clear();
+    carRequests = [];
     uid = null;
     myName = null;
     profileLoaded = false;
@@ -129,7 +140,7 @@ class AppState extends ChangeNotifier {
     _circleSubs[id] = [
       _db.ref('circles/$id').onValue.listen((e) {
         final v = (e.snapshot.value as Map?) ?? {};
-        c.name = (v['name'] as String?) ?? 'Circle';
+        c.name = (v['name'] as String?) ?? 'Convoy';
         c.inviteCode = (v['inviteCode'] as String?) ?? '';
         notifyListeners();
       }),
@@ -226,7 +237,7 @@ class AppState extends ChangeNotifier {
   Future<String> joinCircle(String code, {required bool sharing}) async {
     final res = await _call('joinCircle', {'code': code, 'sharing': sharing});
     selectedCircleId = res['circleId'] as String;
-    return (res['name'] as String?) ?? 'circle';
+    return (res['name'] as String?) ?? 'convoy';
   }
 
   Future<void> leaveCircle(String circleId) => _call('leaveCircle', {'circleId': circleId});
@@ -237,18 +248,37 @@ class AppState extends ChangeNotifier {
   Future<void> setNotify(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/notify').set(on);
 
-  /// [ensureCircle]: if the person has no circle yet, the server makes "Family" and shares the car there.
-  Future<Map> claimCar(String code, {String? name, String? shareWithCircle, bool ensureCircle = false}) async {
+  /// Scanning a car's code. The result's `status` says which screen comes next:
+  /// "mine" (pick convoys), "member" (ask the owner), "other" (confirm moving it to me).
+  /// [ensureCircle]: if the person has no convoy yet, the server starts "Family".
+  Future<Map> claimCar(String code, {String? name, bool ensureCircle = false, bool confirmMove = false}) async {
     final res = (await _call('claimCar', {
       'code': code,
       'name': name,
-      'shareWithCircle': shareWithCircle,
       'ensureCircle': ensureCircle,
+      'confirmMove': confirmMove,
     })) as Map;
-    final circleId = res['circleId'] as String?;
-    if (circleId != null) selectedCircleId = circleId;
+    if (res['status'] == 'mine') {
+      for (final c in ((res['convoys'] as List?) ?? const []).cast<Map>()) {
+        if (c['checked'] == true) {
+          selectedCircleId = c['id'] as String;
+          break;
+        }
+      }
+    }
     return res;
   }
+
+  Future<List> carConvoys(String carId) async => ((await _call('carConvoys', {'carId': carId})) as Map)['convoys'] as List;
+
+  Future<void> setCarConvoys(String carId, List<String> convoyIds) =>
+      _call('setCarConvoys', {'carId': carId, 'convoyIds': convoyIds});
+
+  Future<void> requestCarShare(String carId, String convoyId) =>
+      _call('requestCarShare', {'carId': carId, 'convoyId': convoyId});
+
+  Future<void> answerCarShare(String requestId, bool approve) =>
+      _call('answerCarShare', {'requestId': requestId, 'approve': approve});
 
   Future<void> shareCar(String circleId, String carId, bool share) =>
       _call('shareCar', {'circleId': circleId, 'carId': carId, 'share': share});

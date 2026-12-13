@@ -8,10 +8,13 @@ import android.graphics.Color
  */
 object ConvoyTokens {
     val PIN_ME = Color.parseColor("#7B1FA2")          // the owner's own phone
-    val PIN_PERSON = Color.parseColor("#1A73E8")      // other people in the owner's circles
+    val PIN_PERSON = Color.parseColor("#1A73E8")      // other people in the owner's convoys
     val PIN_CAR_MOVING = Color.parseColor("#188038")  // a car driving
     val PIN_CAR_PARKED = Color.parseColor("#F29900")  // a parked car (ink text on it, never white)
     val PIN_RING = Color.WHITE
+
+    val BRAND = Color.parseColor("#1A73E8")
+    val BRAND_DARK = Color.parseColor("#8AB4F8")
 
     val INK_LIGHT = Color.parseColor("#1B1F24")
     val INK_DARK = Color.parseColor("#E8EAED")

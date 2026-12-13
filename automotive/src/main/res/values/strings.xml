@@ -12,8 +12,27 @@
     <string name="add_scan_text">Sign in with your phone number to add this car to your account</string>
     <string name="add_manual_title">Or open %1$s/c</string>
     <string name="add_manual_text">Enter code %1$s</string>
-    <string name="add_owned_title">This car is already on an account</string>
-    <string name="add_owned_text">To add another car, open Convoy on that car and tap +. Scanning here moves this car to the phone number you sign in with.</string>
+
+    <!-- + menu once the car is on an account. The car never decides; the phone does. -->
+    <string name="menu_share_title">Choose who can see this car</string>
+    <string name="menu_share_text">Pick convoys on your phone</string>
+    <string name="menu_add_title">Add another car</string>
+    <string name="menu_add_text">Open Convoy on that car and tap +</string>
+    <string name="menu_transfer_title">Sold this car or changed hands?</string>
+    <string name="menu_transfer_text">The new owner scans a code to move it to their account</string>
+
+    <string name="share_title">Choose who can see this car</string>
+    <string name="share_scan_text">Then check the convoys that should see this car. Nothing changes until you save on your phone.</string>
+    <string name="share_success">Finish on your phone</string>
+    <string name="transfer_title">Move to a new owner</string>
+    <string name="transfer_scan_text">The new owner scans this and confirms on their phone. You\'ll get a notice when it moves.</string>
+    <string name="transfer_success">Car moved to the new account</string>
+
+    <!-- "Showing:" switcher: which convoy the map shows. Viewing only. -->
+    <string name="showing">Showing: %1$s</string>
+    <string name="all_convoys">All convoys</string>
+    <string name="showing_counts">%1$d people · %2$d cars · tap to switch</string>
+    <string name="pick_convoy_title">Show on this car</string>
     <string name="add_new_code">New code</string>
     <string name="add_success">Car added to your account</string>
     <string name="add_offline">Couldn\'t create a code. Check the car\'s internet connection.</string>
@@ -24,5 +43,5 @@
     <string name="this_car">This car</string>
 
     <string name="notif_channel">Location sharing</string>
-    <string name="notif_text">Sharing this car\'s location with your account</string>
+    <string name="notif_text">Sharing this car\'s location with your convoys</string>
 </resources>
