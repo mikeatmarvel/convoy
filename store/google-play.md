@@ -2,15 +2,9 @@
 
 Package: `com.marvelapps.convoy` · Category: Maps & Navigation · Form factor: Android Automotive OS
 
-## App name (30 characters max)
+## App name
 
-**Convoy: Family & Friend Locator** is 31 characters, one over Google Play's limit (the App Store's limit is also 30). Options that fit:
-
-| Title | Length |
-| --- | --- |
-| Convoy: Family & Friend Finder | 30 |
-| Convoy: Family & Friends Map | 28 |
-| Convoy – Family Locator | 23 |
+**Convoy – Family Locator** (23 of 30 characters; the same title works on the App Store)
 
 ## Short description (80 characters max)
 
