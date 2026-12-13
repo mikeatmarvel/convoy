@@ -1,7 +1,7 @@
 import 'package:apple_maps_flutter/apple_maps_flutter.dart';
 import 'package:flutter/material.dart';
 
-import '../../state/models.dart';
+import '../../state/models.dart' hide Circle; // apple_maps_flutter has its own Circle (map overlay)
 import '../theme.dart';
 import 'fleet_map.dart';
 import 'pin_icons.dart';
