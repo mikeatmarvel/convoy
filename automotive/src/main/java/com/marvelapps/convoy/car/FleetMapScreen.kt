@@ -126,6 +126,21 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
 
+        // Location off, or only while the app is open: offer to fix it (opens the explanation first).
+        val consent = LocationConsent.nextStep(carContext)
+        if (consent != LocationConsent.Step.DONE) {
+            val off = consent == LocationConsent.Step.FOREGROUND
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(if (off) R.string.perm_row_off else R.string.perm_row_partial))
+                    .addText(carContext.getString(if (off) R.string.perm_row_off_text else R.string.perm_row_partial_text))
+                    .setImage(icon(R.drawable.ic_car, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(LocationPermissionScreen(carContext)) }
+                    .build()
+            )
+        }
+
         // Which convoy the map is showing. Tapping it switches the view, never who can see this car.
         val convoys = FleetRepository.convoys.value
         if (convoys.isNotEmpty()) {

@@ -76,8 +76,13 @@ android {
     buildTypes {
         release {
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // R8 shrinks the libraries and writes mapping.txt, which Play uses to deobfuscate
+            // crash reports (it travels inside the bundle; fastlane uploads it too).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Native symbols for MapLibre's .so files, so native crashes are readable in Play.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
 

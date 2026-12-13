@@ -1,10 +1,8 @@
 package com.marvelapps.convoy.car
 
-import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
-import android.os.Build
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
 import androidx.car.app.Session
@@ -35,37 +33,17 @@ class ConvoySession : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         FleetRepository.start((carContext.applicationContext as ConvoyApp).appScope)
-        requestLocationThenShare()
-        return FleetMapScreen(carContext).also { mapScreen = it }
+        val map = FleetMapScreen(carContext).also { mapScreen = it }
+        // Already allowed: start sharing. Never asked: explain first, with the map underneath.
+        if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
+        if (LocationConsent.shouldPromptOnLaunch(carContext)) {
+            screenManager.push(map)
+            return LocationPermissionScreen(carContext)
+        }
+        return map
     }
 
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
         mapScreen?.onDayNightChanged()
-    }
-
-    private fun requestLocationThenShare() {
-        if (LocationShareService.hasLocationPermission(carContext)) {
-            android.util.Log.i("LocationShare", "Session: permission already granted, starting sharing")
-            LocationShareService.start(carContext)
-            requestBackgroundIfNeeded()
-            return
-        }
-        carContext.requestPermissions(
-            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        ) { granted, rejected ->
-            android.util.Log.i("LocationShare", "Session: permission granted=$granted rejected=$rejected")
-            if (Manifest.permission.ACCESS_FINE_LOCATION in granted) {
-                LocationShareService.start(carContext)
-                requestBackgroundIfNeeded()
-            }
-        }
-    }
-
-    /** "Allow all the time" lets the car report its position after boot without opening the app. */
-    private fun requestBackgroundIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val perm = Manifest.permission.ACCESS_BACKGROUND_LOCATION
-        if (carContext.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        carContext.requestPermissions(listOf(perm)) { _, _ -> }
     }
 }
