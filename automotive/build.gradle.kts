@@ -4,18 +4,31 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-import java.util.Properties
-
 val claimBaseUrl: String = (findProperty("convoy.claimBaseUrl") as String?) ?: "https://convoy-c1dbd.web.app"
 
-// Release signing (upload key). Lives outside git: keystore.properties at the repo root.
-//   storeFile=/Users/you/keys/convoy-upload.jks
+// Release signing (upload key). Lives outside git, in keystore.properties (or Flutter-style
+// key.properties) at the repo root or in automotive/:
+//   storeFile=/Users/you/keys/convoy-upload.jks   (absolute, or relative to the properties file)
 //   storePassword=...
 //   keyAlias=upload
 //   keyPassword=...
-val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+val keystoreFile: File? = listOf("keystore.properties", "key.properties", "automotive/keystore.properties", "automotive/key.properties")
+    .map { rootProject.file(it) }
+    .firstOrNull { it.exists() }
+val keystoreProps = java.util.Properties().apply {
+    keystoreFile?.inputStream()?.use { load(it) }
+}
+// Android Studio's "Generate Signed App Bundle" signs through its own injected properties.
+val studioSigns = findProperty("android.injected.signing.store.file") != null
+val wantsRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+if (wantsRelease && !studioSigns) {
+    val missing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").filter { keystoreProps.getProperty(it).isNullOrBlank() }
+    if (keystoreFile == null) {
+        throw GradleException("Release builds must be signed: no keystore.properties found at ${rootProject.projectDir}. See fastlane/README.md.")
+    }
+    if (missing.isNotEmpty()) {
+        throw GradleException("${keystoreFile.path} is missing: ${missing.joinToString()}")
+    }
 }
 
 // fastlane passes -Pconvoy.versionCode=<next number from Play>; local builds fall back to 1.
@@ -40,7 +53,9 @@ android {
     signingConfigs {
         if (keystoreProps.isNotEmpty()) {
             create("release") {
-                storeFile = file(keystoreProps.getProperty("storeFile"))
+                val path = keystoreProps.getProperty("storeFile")
+                storeFile = File(path).let { if (it.isAbsolute) it else File(keystoreFile!!.parentFile, path) }
+                if (!storeFile!!.isFile) throw GradleException("Keystore not found: $storeFile (storeFile in ${keystoreFile.path})")
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
