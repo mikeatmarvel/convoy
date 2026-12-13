@@ -104,7 +104,9 @@ platform :android do
   desc "Check the service account key and listing without changing anything"
   lane :check do
     validate_play_store_json_key
-    upload_to_play_store(validate_only: true, skip_upload_aab: true, skip_upload_apk: true,
+    # Dry run of the listing against the car track: checks permissions and text, changes nothing.
+    upload_to_play_store(validate_only: true, track: "#{CAR}:internal",
+                         skip_upload_aab: true, skip_upload_apk: true, skip_upload_changelogs: true,
                          skip_upload_images: true, skip_upload_screenshots: true)
   end
 end
