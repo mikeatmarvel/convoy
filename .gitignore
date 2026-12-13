@@ -9,3 +9,5 @@ app/build/
 app/.dart_tool/
 app/.flutter-plugins*
 firebase/public/
+.DS_Store
+firebase/.firebase/
