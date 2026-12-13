@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../main.dart' show pendingCarCode;
@@ -25,8 +26,10 @@ class _SignInPageState extends State<SignInPage> {
     try {
       await fn();
     } catch (e) {
-      setState(() => _error = failMsg);
-      debugPrint('$e');
+      // Show Firebase's code (e.g. operation-not-allowed, invalid-app-credential) so setup problems are obvious.
+      final code = e is FirebaseAuthException ? e.code : e.runtimeType.toString();
+      setState(() => _error = '$failMsg ($code)');
+      debugPrint('Phone sign-in failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
