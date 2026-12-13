@@ -10,13 +10,30 @@
     }
   ],
   "hosting": {
-    "public": "../app/build/web",
-    "ignore": ["firebase.json", "**/.*"],
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
     "rewrites": [
-      { "source": "**", "destination": "/index.html" }
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
     ],
     "headers": [
-      { "source": "/index.html", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+      {
+        "source": "/index.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ],
+    "predeploy": [
+      "cd \"$PROJECT_DIR/../app\" && flutter build web && rm -rf \"$PROJECT_DIR/public\" && cp -R build/web \"$PROJECT_DIR/public\""
     ]
   }
 }

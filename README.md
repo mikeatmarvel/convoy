@@ -68,8 +68,8 @@ Firebase project: **`convoy-c1dbd`** (project number 1088157819672) in the carro
    - iOS push: upload an APNs key in Firebase. Web push: paste the VAPID key into `lib/services/push.dart`.
 3. **Backend + web hosting**
    ```bash
-   cd app && flutter build web && cd ../firebase/functions && npm install && cd ..
-   firebase deploy --only database,functions,hosting
+   cd firebase/functions && npm install && cd ..
+   firebase deploy --only database,functions,hosting   # hosting builds the Flutter web app first
    ```
    Hosting serves the Flutter web build, so the car's QR link (`https://<project>.web.app/c/CODE`) opens the web app ready to add that car.
 4. Set `convoy.claimBaseUrl` in the root `gradle.properties` to your hosting URL, then run the car app on an Automotive (Google built-in) emulator.
