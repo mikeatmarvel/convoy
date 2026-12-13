@@ -22,26 +22,26 @@ class DefaultFirebaseOptions {
   static const web = FirebaseOptions(
     apiKey: 'YOUR_WEB_API_KEY',
     appId: 'YOUR_WEB_APP_ID',
-    messagingSenderId: 'YOUR_SENDER_ID',
-    projectId: 'YOUR-FIREBASE-PROJECT',
-    authDomain: 'YOUR-FIREBASE-PROJECT.firebaseapp.com',
-    databaseURL: 'https://YOUR-FIREBASE-PROJECT-default-rtdb.firebaseio.com',
+    messagingSenderId: '1088157819672',
+    projectId: 'convoy-c1dbd',
+    authDomain: 'convoy-c1dbd.firebaseapp.com',
+    databaseURL: 'https://convoy-c1dbd-default-rtdb.firebaseio.com',
   );
 
   static const android = FirebaseOptions(
     apiKey: 'YOUR_ANDROID_API_KEY',
     appId: 'YOUR_ANDROID_APP_ID',
-    messagingSenderId: 'YOUR_SENDER_ID',
-    projectId: 'YOUR-FIREBASE-PROJECT',
-    databaseURL: 'https://YOUR-FIREBASE-PROJECT-default-rtdb.firebaseio.com',
+    messagingSenderId: '1088157819672',
+    projectId: 'convoy-c1dbd',
+    databaseURL: 'https://convoy-c1dbd-default-rtdb.firebaseio.com',
   );
 
   static const ios = FirebaseOptions(
     apiKey: 'YOUR_IOS_API_KEY',
     appId: 'YOUR_IOS_APP_ID',
-    messagingSenderId: 'YOUR_SENDER_ID',
-    projectId: 'YOUR-FIREBASE-PROJECT',
-    databaseURL: 'https://YOUR-FIREBASE-PROJECT-default-rtdb.firebaseio.com',
+    messagingSenderId: '1088157819672',
+    projectId: 'convoy-c1dbd',
+    databaseURL: 'https://convoy-c1dbd-default-rtdb.firebaseio.com',
     iosBundleId: 'com.marvelapps.convoy',
   );
 }

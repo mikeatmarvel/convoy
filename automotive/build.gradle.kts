@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-val claimBaseUrl: String = (findProperty("convoy.claimBaseUrl") as String?) ?: "https://YOUR-FIREBASE-PROJECT.web.app"
+val claimBaseUrl: String = (findProperty("convoy.claimBaseUrl") as String?) ?: "https://convoy-c1dbd.web.app"
 
 android {
     namespace = "com.marvelapps.convoy"

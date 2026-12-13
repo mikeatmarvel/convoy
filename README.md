@@ -49,6 +49,8 @@ Database rules can't loop over circles, so the Cloud Functions keep `visibleTo` 
 
 ## Setup
 
+Firebase project: **`convoy-c1dbd`** (project number 1088157819672) in the carrotwellness.com Google Cloud organization. The project ID is already set in the code; the steps below fill in the per-app keys.
+
 1. **Firebase** (Blaze plan, needed for Functions). Use one project for everything:
    - Auth: enable **Anonymous** (for cars) and **Phone** (for people).
    - Create a Realtime Database. Turn on Cloud Messaging.
