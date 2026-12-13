@@ -6,7 +6,7 @@
 #   bundle exec fastlane android internal            build + upload to automotive:internal
 #   bundle exec fastlane android internal draft:true  same, as a draft (needed while the app is still a draft in Play)
 #   bundle exec fastlane android promote             automotive:internal → automotive:production (staged 20%)
-#   bundle exec fastlane android listing             upload title, descriptions and release notes only
+#   bundle exec fastlane android listing             upload listing text, icon, feature graphic, phone screenshots
 #   bundle exec fastlane android check               validate the key and listing without changing anything
 
 default_platform(:android)
@@ -63,14 +63,14 @@ platform :android do
     )
   end
 
-  desc "Upload the store listing text (title, descriptions, release notes)"
+  desc "Upload the store listing: text, icon, feature graphic and phone screenshots"
   lane :listing do
+    # Car (Android Automotive OS) screenshots aren't supported by the Play API: upload
+    # store/car-screenshots/ in Play Console > Store listing > Android Automotive OS.
     upload_to_play_store(
       skip_upload_aab: true,
       skip_upload_apk: true,
-      skip_upload_changelogs: true,
-      skip_upload_images: true,
-      skip_upload_screenshots: true
+      skip_upload_changelogs: true
     )
   end
 
