@@ -5,6 +5,7 @@
 #
 #   bundle exec fastlane android internal            build + upload to automotive:internal
 #   bundle exec fastlane android internal draft:true  same, as a draft (needed while the app is still a draft in Play)
+#   bundle exec fastlane android all                 build + upload + listing, icon, graphics, screenshots, notes (draft)
 #   bundle exec fastlane android promote             automotive:internal → automotive:production (staged 20%)
 #   bundle exec fastlane android listing             upload listing text, icon, feature graphic, phone screenshots
 #   bundle exec fastlane android check               validate the key and listing without changing anything
@@ -14,12 +15,17 @@ default_platform(:android)
 CAR = "automotive"
 
 platform :android do
-  desc "Next version code: one above the highest on any car track"
+  # Version codes 1 and 2 were used by hand-made uploads (a discarded upload still burns its
+  # code, and Play's API can't see it), so fastlane never goes below this.
+  MIN_VERSION_CODE = 3
+
+  desc "Next version code: one above the highest on any track (car or phone)"
   private_lane :next_version_code do
-    codes = %w[internal alpha beta production].flat_map do |t|
-      google_play_track_version_codes(track: "#{CAR}:#{t}") rescue []
+    tracks = %w[internal alpha beta production].flat_map { |t| ["#{CAR}:#{t}", t] }
+    codes = tracks.flat_map do |t|
+      google_play_track_version_codes(track: t) rescue []
     end
-    (codes.max || 0) + 1
+    [(codes.max || 0) + 1, MIN_VERSION_CODE].max
   end
 
   desc "Build a signed release bundle of the car app"
@@ -47,6 +53,25 @@ platform :android do
       skip_upload_screenshots: true
     )
     UI.success("Uploaded version code #{code} to #{CAR}:internal")
+  end
+
+  desc "Everything at once: build, upload to automotive:internal, and update the listing text, icon, feature graphic, phone screenshots and release notes"
+  lane :all do |options|
+    code = options[:version_code] ? options[:version_code].to_i : next_version_code
+    build_bundle(version_code: code, version_name: options[:version_name])
+    upload_to_play_store(
+      track: "#{CAR}:internal",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      # A brand-new app only accepts draft releases until its first review; roll it out in
+      # Play Console, or pass live:true once the app has been reviewed.
+      release_status: options[:live] ? "completed" : "draft",
+      skip_upload_metadata: false,
+      skip_upload_changelogs: false,
+      skip_upload_images: false,
+      skip_upload_screenshots: false
+    )
+    UI.success("Version code #{code} on #{CAR}:internal, listing and images updated.")
+    UI.important("Car screenshots aren't supported by the Play API: upload store/car-screenshots/ in Play Console.")
   end
 
   desc "Promote the current internal build to production, staged"
