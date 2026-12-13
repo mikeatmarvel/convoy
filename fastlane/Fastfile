@@ -1,0 +1,83 @@
+# Convoy car app (Android Automotive OS) → Google Play.
+#
+# Car apps go on Play's dedicated Android Automotive OS tracks, which the Play
+# Developer API names "automotive:<track>" (automotive:internal, automotive:production…).
+#
+#   bundle exec fastlane android internal            build + upload to automotive:internal
+#   bundle exec fastlane android internal draft:true  same, as a draft (needed while the app is still a draft in Play)
+#   bundle exec fastlane android promote             automotive:internal → automotive:production (staged 20%)
+#   bundle exec fastlane android listing             upload title, descriptions and release notes only
+#   bundle exec fastlane android check               validate the key and listing without changing anything
+
+default_platform(:android)
+
+CAR = "automotive"
+
+platform :android do
+  desc "Next version code: one above the highest on any car track"
+  private_lane :next_version_code do
+    codes = %w[internal alpha beta production].flat_map do |t|
+      google_play_track_version_codes(track: "#{CAR}:#{t}") rescue []
+    end
+    (codes.max || 0) + 1
+  end
+
+  desc "Build a signed release bundle of the car app"
+  private_lane :build_bundle do |options|
+    code = options[:version_code]
+    name = options[:version_name] || "1.0.#{code}"
+    UI.user_error!("Missing keystore.properties at the repo root (see fastlane/README.md)") unless File.exist?("../keystore.properties")
+    gradle(
+      task: ":automotive:bundle",
+      build_type: "Release",
+      properties: { "convoy.versionCode" => code.to_s, "convoy.versionName" => name }
+    )
+  end
+
+  desc "Build and upload to the Android Automotive OS internal testing track"
+  lane :internal do |options|
+    code = options[:version_code] ? options[:version_code].to_i : next_version_code
+    build_bundle(version_code: code, version_name: options[:version_name])
+    upload_to_play_store(
+      track: "#{CAR}:internal",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      release_status: options[:draft] ? "draft" : "completed",
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+    UI.success("Uploaded version code #{code} to #{CAR}:internal")
+  end
+
+  desc "Promote the current internal build to production, staged"
+  lane :promote do |options|
+    upload_to_play_store(
+      track: "#{CAR}:internal",
+      track_promote_to: "#{CAR}:production",
+      rollout: (options[:rollout] || "0.2").to_s,
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Upload the store listing text (title, descriptions, release notes)"
+  lane :listing do
+    upload_to_play_store(
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Check the service account key and listing without changing anything"
+  lane :check do
+    validate_play_store_json_key
+    upload_to_play_store(validate_only: true, skip_upload_aab: true, skip_upload_apk: true,
+                         skip_upload_images: true, skip_upload_screenshots: true)
+  end
+end

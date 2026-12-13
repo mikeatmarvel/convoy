@@ -11,3 +11,11 @@ app/.flutter-plugins*
 firebase/public/
 .DS_Store
 firebase/.firebase/
+
+# Release secrets
+keystore.properties
+*.jks
+*.keystore
+fastlane/play-store-key.json
+fastlane/report.xml
+fastlane/README.md.bak

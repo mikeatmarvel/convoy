@@ -1,0 +1,3 @@
+# Google Play service account key (JSON). Kept out of git; see fastlane/README.md.
+json_key_file(ENV["CONVOY_PLAY_KEY"] || "fastlane/play-store-key.json")
+package_name("com.marvelapps.convoy")
