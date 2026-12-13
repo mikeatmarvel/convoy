@@ -19,3 +19,7 @@ keystore.properties
 fastlane/play-store-key.json
 fastlane/report.xml
 fastlane/README.md.bak
+
+# fastlane gems installed per project
+vendor/bundle/
+.bundle/
