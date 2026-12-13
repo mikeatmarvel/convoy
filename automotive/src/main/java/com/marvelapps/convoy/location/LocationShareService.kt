@@ -36,6 +36,7 @@ class LocationShareService : LifecycleService(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        Log.i(TAG, "onStartCommand: fine location granted=${hasLocationPermission(this)}")
         if (!hasLocationPermission(this)) {
             stopSelf()
             return START_NOT_STICKY
@@ -47,7 +48,8 @@ class LocationShareService : LifecycleService(), LocationListener {
             listening = true
             FleetRepository.start((application as ConvoyApp).appScope)
             lifecycleScope.launch {
-                FleetRepository.thisCarId.filterNotNull().first()
+                val id = FleetRepository.thisCarId.filterNotNull().first()
+                Log.i(TAG, "Signed in as car $id, starting location updates")
                 startUpdates()
             }
         }
@@ -57,16 +59,30 @@ class LocationShareService : LifecycleService(), LocationListener {
     @Suppress("MissingPermission")
     private fun startUpdates() {
         val lm = getSystemService(LocationManager::class.java)
-        val providers = listOf(LocationManager.GPS_PROVIDER, "fused", LocationManager.NETWORK_PROVIDER)
-            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        if (providers.isEmpty()) Log.w(TAG, "No location provider enabled")
-        providers.forEach { p ->
-            lm.getLastKnownLocation(p)?.let { onLocationChanged(it) }
-            lm.requestLocationUpdates(p, MIN_INTERVAL_MS, 0f, this, Looper.getMainLooper())
+        val all = lm.allProviders
+        Log.i(TAG, "Location enabled=${runCatching { lm.isLocationEnabled }.getOrNull()} providers=" +
+            all.joinToString { "$it:${runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)}" })
+        // Always listen to GPS, even if it reports "off" right now: updates start once it's turned on.
+        val wanted = listOf(LocationManager.GPS_PROVIDER, "fused", LocationManager.NETWORK_PROVIDER).filter { it in all }
+        if (wanted.isEmpty()) Log.w(TAG, "No usable location provider on this device")
+        wanted.forEach { p ->
+            runCatching {
+                lm.getLastKnownLocation(p)?.let { onLocationChanged(it) }
+                lm.requestLocationUpdates(p, MIN_INTERVAL_MS, 0f, this, Looper.getMainLooper())
+            }.onFailure { Log.w(TAG, "Couldn't listen to $p", it) }
         }
     }
 
+    override fun onProviderDisabled(provider: String) {
+        Log.w(TAG, "Provider $provider turned off")
+    }
+
+    override fun onProviderEnabled(provider: String) {
+        Log.i(TAG, "Provider $provider turned on")
+    }
+
     override fun onLocationChanged(location: Location) {
+        Log.d(TAG, "Fix from ${location.provider}: ${location.latitude}, ${location.longitude} ±${location.accuracy}m")
         FleetRepository.reportLocalFix(location)
         val prev = lastSent
         val elapsed = if (prev == null) Long.MAX_VALUE else location.time - prev.time

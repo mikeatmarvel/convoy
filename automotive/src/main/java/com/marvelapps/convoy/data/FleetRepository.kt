@@ -85,6 +85,7 @@ object FleetRepository {
         started = true
         scope.launch {
             val id = signInWithRetry()
+            Log.i(TAG, "Car signed in as $id")
             _thisCarId.value = id
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
@@ -218,7 +219,7 @@ object FleetRepository {
     }
 
     fun publishLocation(loc: Location) {
-        val id = _thisCarId.value ?: return
+        val id = _thisCarId.value ?: return Unit.also { Log.w(TAG, "Fix dropped: car not signed in yet") }
         db.getReference("locations/$id").setValue(
             mapOf(
                 "lat" to loc.latitude,
@@ -228,7 +229,8 @@ object FleetRepository {
                 "acc" to loc.accuracy.toDouble(),
                 "ts" to loc.time,
             )
-        )
+        ).addOnSuccessListener { Log.d(TAG, "Location saved") }
+            .addOnFailureListener { Log.e(TAG, "Location write refused: ${it.message}") }
     }
 
     // ---- Pairing ---------------------------------------------------------------------------

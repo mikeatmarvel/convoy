@@ -45,13 +45,15 @@ class ConvoySession : Session() {
 
     private fun requestLocationThenShare() {
         if (LocationShareService.hasLocationPermission(carContext)) {
+            android.util.Log.i("LocationShare", "Session: permission already granted, starting sharing")
             LocationShareService.start(carContext)
             requestBackgroundIfNeeded()
             return
         }
         carContext.requestPermissions(
             listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        ) { granted, _ ->
+        ) { granted, rejected ->
+            android.util.Log.i("LocationShare", "Session: permission granted=$granted rejected=$rejected")
             if (Manifest.permission.ACCESS_FINE_LOCATION in granted) {
                 LocationShareService.start(carContext)
                 requestBackgroundIfNeeded()
