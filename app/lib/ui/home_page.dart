@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../main.dart' show pendingCarCode;
 import '../services/location_sharing.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
@@ -21,17 +20,6 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final _mapKey = GlobalKey<FleetMapState>();
   final _state = AppState.instance;
-
-  @override
-  void initState() {
-    super.initState();
-    // Opened from a car's QR code in the browser → go straight to adding it.
-    if (pendingCarCode != null) {
-      final code = pendingCarCode!;
-      pendingCarCode = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) => openAddCar(context, code: code));
-    }
-  }
 
   @override
   Widget build(BuildContext context) {

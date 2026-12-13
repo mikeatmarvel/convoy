@@ -52,7 +52,7 @@ class _SignInPageState extends State<SignInPage> {
                 Text('Convoy', style: t.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Text(
-                  pendingCarCode != null
+                  pendingCarCode.value != null
                       ? 'Sign in with your phone number to add the car you scanned.'
                       : 'Your people and your cars, on one map.',
                   textAlign: TextAlign.center,

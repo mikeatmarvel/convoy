@@ -109,9 +109,7 @@ exports.setProfile = onCall(async (req) => {
   return { name };
 });
 
-exports.createCircle = onCall(async (req) => {
-  const uid = requirePhoneUser(req);
-  const name = cleanName(req.data && req.data.name) || "My circle";
+async function newCircle(uid, name, sharing) {
   const me = (await val(`users/${uid}/name`)) || "Me";
   const circleId = db.ref("circles").push().key;
   let code;
@@ -124,10 +122,16 @@ exports.createCircle = onCall(async (req) => {
   if (!code) throw new HttpsError("internal", "Try again.");
   await db.ref().update({
     [`circles/${circleId}`]: { name, inviteCode: code, createdBy: uid, createdAt: TS },
-    [`circleMembers/${circleId}/${uid}`]: { name: me, role: "admin", sharing: !!(req.data && req.data.sharing), notify: true, joinedAt: TS },
+    [`circleMembers/${circleId}/${uid}`]: { name: me, role: "admin", sharing: !!sharing, notify: true, joinedAt: TS },
     [`userCircles/${uid}/${circleId}`]: true,
   });
   return { circleId, inviteCode: code };
+}
+
+exports.createCircle = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const name = cleanName(req.data && req.data.name) || "My circle";
+  return newCircle(uid, name, req.data && req.data.sharing);
 });
 
 exports.joinCircle = onCall(async (req) => {
@@ -233,13 +237,31 @@ exports.claimCar = onCall(async (req) => {
   updates[`owners/${uid}/cars/${carId}`] = true;
   updates[`claims/${code}`] = null; // the car listens for this delete as its "added" signal
 
-  const circleId = req.data && req.data.shareWithCircle;
+  // First car from a QR scan: give the person a "Family" circle so the car has somewhere to show up,
+  // instead of making them stop and set one up first.
+  let circleId = req.data && req.data.shareWithCircle;
+  let createdCircle = null;
+  if (!circleId && req.data && req.data.ensureCircle) {
+    const mine = Object.keys((await val(`userCircles/${uid}`)) || {});
+    if (mine.length) {
+      circleId = mine[0];
+    } else {
+      createdCircle = await newCircle(uid, "Family", false);
+      circleId = createdCircle.circleId;
+    }
+  }
   if (circleId && (await val(`circleMembers/${circleId}/${uid}`))) {
     updates[`circleCars/${circleId}/${carId}`] = { addedBy: uid };
     updates[`carCircles/${carId}/${circleId}`] = true;
   }
   await db.ref().update(updates);
-  return { carId, name: finalName, movedFromAnotherAccount: Boolean(prevOwner && prevOwner !== uid) };
+  return {
+    carId,
+    name: finalName,
+    movedFromAnotherAccount: Boolean(prevOwner && prevOwner !== uid),
+    circleId: circleId || null,
+    createdCircle: createdCircle ? { name: "Family", inviteCode: createdCircle.inviteCode } : null,
+  };
 });
 
 exports.removeCar = onCall(async (req) => {

@@ -237,8 +237,18 @@ class AppState extends ChangeNotifier {
   Future<void> setNotify(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/notify').set(on);
 
-  Future<Map> claimCar(String code, {String? name, String? shareWithCircle}) async =>
-      (await _call('claimCar', {'code': code, 'name': name, 'shareWithCircle': shareWithCircle})) as Map;
+  /// [ensureCircle]: if the person has no circle yet, the server makes "Family" and shares the car there.
+  Future<Map> claimCar(String code, {String? name, String? shareWithCircle, bool ensureCircle = false}) async {
+    final res = (await _call('claimCar', {
+      'code': code,
+      'name': name,
+      'shareWithCircle': shareWithCircle,
+      'ensureCircle': ensureCircle,
+    })) as Map;
+    final circleId = res['circleId'] as String?;
+    if (circleId != null) selectedCircleId = circleId;
+    return res;
+  }
 
   Future<void> shareCar(String circleId, String carId, bool share) =>
       _call('shareCar', {'circleId': circleId, 'carId': carId, 'share': share});
