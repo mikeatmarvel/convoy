@@ -47,6 +47,7 @@ platform :android do
     upload_to_play_store(
       track: "#{CAR}:internal",
       aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      skip_upload_apk: true, # only the signed bundle; never the debug APK gradle also reports
       release_status: options[:draft] ? "draft" : "completed",
       skip_upload_metadata: true,
       skip_upload_images: true,
@@ -62,6 +63,7 @@ platform :android do
     upload_to_play_store(
       track: "#{CAR}:internal",
       aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      skip_upload_apk: true, # only the signed bundle; never the debug APK gradle also reports
       # A brand-new app only accepts draft releases until its first review; roll it out in
       # Play Console, or pass live:true once the app has been reviewed.
       release_status: options[:live] ? "completed" : "draft",
