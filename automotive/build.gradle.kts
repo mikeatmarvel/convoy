@@ -12,23 +12,32 @@ val claimBaseUrl: String = (findProperty("convoy.claimBaseUrl") as String?) ?: "
 //   storePassword=...
 //   keyAlias=upload
 //   keyPassword=...
-val keystoreFile: File? = listOf("keystore.properties", "key.properties", "automotive/keystore.properties", "automotive/key.properties")
-    .map { rootProject.file(it) }
-    .firstOrNull { it.exists() }
-val keystoreProps = java.util.Properties().apply {
-    keystoreFile?.inputStream()?.use { load(it) }
+val signingPropsFile: java.io.File? = listOf(
+    "keystore.properties", "key.properties", "automotive/keystore.properties", "automotive/key.properties",
+).map { rootProject.file(it) }.firstOrNull { it.exists() }
+
+val signingProps = java.util.Properties()
+signingPropsFile?.inputStream()?.use { signingProps.load(it) }
+
+val storeFilePath: String? = signingProps.getProperty("storeFile")
+val keystore: java.io.File? = storeFilePath?.let { p ->
+    val f = java.io.File(p)
+    if (f.isAbsolute) f else java.io.File(signingPropsFile?.parentFile, p)
 }
+val hasSigning: Boolean = keystore?.isFile == true
+
 // Android Studio's "Generate Signed App Bundle" signs through its own injected properties.
-val studioSigns = findProperty("android.injected.signing.store.file") != null
-val wantsRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
-if (wantsRelease && !studioSigns) {
-    val missing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").filter { keystoreProps.getProperty(it).isNullOrBlank() }
-    if (keystoreFile == null) {
-        throw GradleException("Release builds must be signed: no keystore.properties found at ${rootProject.projectDir}. See fastlane/README.md.")
+val studioSigns: Boolean = findProperty("android.injected.signing.store.file") != null
+val wantsRelease: Boolean = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+if (wantsRelease && !studioSigns && !hasSigning) {
+    val missing = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .filter { signingProps.getProperty(it).isNullOrBlank() }
+    val why = when {
+        signingPropsFile == null -> "no keystore.properties found in ${rootProject.projectDir}"
+        missing.isNotEmpty() -> "${signingPropsFile?.path} is missing: ${missing.joinToString()}"
+        else -> "keystore file not found: $keystore"
     }
-    if (missing.isNotEmpty()) {
-        throw GradleException("${keystoreFile.path} is missing: ${missing.joinToString()}")
-    }
+    throw GradleException("Release builds must be signed: $why. See fastlane/README.md.")
 }
 
 // fastlane passes -Pconvoy.versionCode=<next number from Play>; local builds fall back to 1.
@@ -51,21 +60,19 @@ android {
     buildFeatures { buildConfig = true }
 
     signingConfigs {
-        if (keystoreProps.isNotEmpty()) {
+        if (hasSigning) {
             create("release") {
-                val path = keystoreProps.getProperty("storeFile")
-                storeFile = File(path).let { if (it.isAbsolute) it else File(keystoreFile!!.parentFile, path) }
-                if (!storeFile!!.isFile) throw GradleException("Keystore not found: $storeFile (storeFile in ${keystoreFile.path})")
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeFile = keystore
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
             }
         }
     }
 
     buildTypes {
         release {
-            if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
+            if (hasSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
@@ -75,7 +82,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 dependencies {
