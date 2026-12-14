@@ -41,7 +41,7 @@ class VehicleScreen(carContext: CarContext, private val renderer: MapRenderer, p
             pane.addRow(
                 Row.Builder()
                     .setTitle(v.status(System.currentTimeMillis(), carContext.getString(R.string.waiting_gps)))
-                    .setImage(icon(if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, CarColor.createCustom(tint, tint)), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, tint), Row.IMAGE_TYPE_ICON)
                     .build()
             )
             if (v.hasFix && !v.isThisCar) {

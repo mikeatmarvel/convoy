@@ -1,6 +1,12 @@
 package com.marvelapps.convoy.car
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import androidx.car.app.model.CarIcon
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.marvelapps.convoy.data.Vehicle
 
 /** The colors a car can be, and how each pin's color is picked. */
@@ -31,6 +37,19 @@ object PinColors {
             v.isMoving(now) -> ConvoyTokens.PIN_CAR_MOVING
             else -> ConvoyTokens.PIN_CAR_PARKED
         }
+    }
+
+    /**
+     * An icon drawn in [color] as an image. Tinted icons can be swapped for white by the car when a
+     * color is low-contrast (red and green on dark), which would make chosen colors disappear.
+     */
+    fun icon(ctx: Context, res: Int, color: Int): CarIcon {
+        val d = ContextCompat.getDrawable(ctx, res)!!.mutate()
+        d.setTint(color)
+        val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, 96, 96)
+        d.draw(Canvas(bmp))
+        return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
     fun hex(color: Int) = String.format("#%06X", 0xFFFFFF and color)

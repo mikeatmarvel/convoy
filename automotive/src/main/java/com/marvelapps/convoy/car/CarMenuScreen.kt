@@ -43,7 +43,7 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.car_color))
                     .addText(colorName())
-                    .setImage(icon(R.drawable.ic_car, thisCarTint()), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, R.drawable.ic_car, thisCarColor()), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(CarColorScreen(carContext)) }
                     .build()
@@ -105,10 +105,8 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
         PinColors.PALETTE.firstOrNull { it.second.equals(thisColorHex(), ignoreCase = true) }?.first
             ?: carContext.getString(R.string.color_default)
 
-    private fun thisCarTint(): CarColor {
-        val c = thisColorHex()?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: ConvoyTokens.PIN_CAR_PARKED
-        return CarColor.createCustom(c, c)
-    }
+    private fun thisCarColor(): Int =
+        thisColorHex()?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: ConvoyTokens.PIN_CAR_PARKED
 
     /** "Family, Hockey carpool" or "Only you". */
     private fun summary(): String {

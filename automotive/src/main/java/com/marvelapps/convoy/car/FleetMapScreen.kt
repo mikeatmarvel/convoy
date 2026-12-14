@@ -218,13 +218,13 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             }
             // Same color as the pin: chosen car color, auto colors, or the design-system defaults.
             val pin = PinColors.of(v, DisplayPrefs.autoColors(carContext), now)
-            val tint = CarColor.createCustom(pin, pin)
+
             list.addItem(
                 Row.Builder()
                     // Either "Family SUV / Parked · 5 min ago" or, with "Status first" on, the reverse.
                     .setTitle(if (statusFirst) v.status(now, waiting) else title)
                     .addText(if (statusFirst) title else v.status(now, waiting))
-                    .setImage(icon(if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, tint), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, pin), Row.IMAGE_TYPE_ICON)
                     .setOnClickListener {
                         renderer.focus(v.id)
                         screenManager.push(VehicleScreen(carContext, renderer, v.id))
