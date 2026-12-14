@@ -1,1 +1,5 @@
-Welcome to Convoy. Keep family, friends and cars on one live map, at home or on the go.
+• Tap anyone on the list for directions or a one-tap message: need a rest stop, gas, food and more. Send to one person or the whole convoy.
+• Pick your car's color; everyone sees it. Or turn on Auto colors to tell cars apart on your screen.
+• See and change who can see this car right from the car.
+• Hide the list for a full-screen map.
+• Clearer setup, location permission and pairing.
