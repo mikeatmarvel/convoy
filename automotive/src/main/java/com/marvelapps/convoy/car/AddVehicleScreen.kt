@@ -2,7 +2,10 @@ package com.marvelapps.convoy.car
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
+import android.provider.Settings
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.car.app.CarContext
@@ -14,6 +17,7 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Pane
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
@@ -66,8 +70,12 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = discardCode()
+            override fun onDestroy(owner: LifecycleOwner) {
+                discardCode()
+                unwatchNetwork()
+            }
         })
+        watchNetwork()
         newCode()
     }
 
@@ -122,6 +130,45 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
         qr = null
     }
 
+    // ---- Internet -------------------------------------------------------------------------
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** When the car comes online (for example after joining a phone hotspot), retry automatically. */
+    private fun watchNetwork() {
+        val cm = carContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    lifecycleScope.launch { if (failed) newCode() }
+                }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { networkCallback = cb }
+    }
+
+    private fun unwatchNetwork() {
+        val cm = carContext.getSystemService(ConnectivityManager::class.java) ?: return
+        networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        networkCallback = null
+    }
+
+    /** Opens the car's Wi-Fi settings so the driver can join a phone hotspot. Parked only. */
+    private fun openWifiSettings() {
+        val intents = listOf(
+            Settings.ACTION_WIFI_SETTINGS,
+            Settings.ACTION_WIRELESS_SETTINGS,
+            Settings.ACTION_SETTINGS,
+        )
+        for (action in intents) {
+            val ok = runCatching {
+                carContext.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (ok) return
+        }
+        CarToast.makeText(carContext, R.string.wifi_settings_unavailable, CarToast.LENGTH_LONG).show()
+    }
+
     /** True when Android says this app has a working (validated) internet connection. */
     private fun hasInternet(): Boolean {
         val cm = carContext.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -132,14 +179,25 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
 
     override fun onGetTemplate(): Template {
         if (failed) {
-            val msg = if (!hasInternet()) {
+            val offline = !hasInternet()
+            val msg = if (offline) {
                 carContext.getString(R.string.add_no_internet)
             } else {
                 carContext.getString(R.string.add_server_error, failReason ?: "unknown")
             }
-            return MessageTemplate.Builder(msg)
+            val builder = MessageTemplate.Builder(msg)
                 .setTitle(carContext.getString(mode.title))
                 .setHeaderAction(Action.BACK)
+            if (offline) {
+                builder.addAction(
+                    Action.Builder()
+                        .setTitle(carContext.getString(R.string.connect_hotspot))
+                        .setFlags(Action.FLAG_PRIMARY)
+                        .setOnClickListener(ParkedOnlyOnClickListener.create { openWifiSettings() })
+                        .build()
+                )
+            }
+            return builder
                 .addAction(Action.Builder().setTitle(carContext.getString(R.string.retry)).setOnClickListener { newCode() }.build())
                 .build()
         }
