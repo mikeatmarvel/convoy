@@ -168,7 +168,13 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
     fun fitAll(animate: Boolean) {
         val m = map ?: return
-        val points = vehicles.filter { it.hasFix }.map { LatLng(it.lat!!, it.lng!!) }
+        // Fit to recent positions only. Cars stay put when parked, so they always count; a person
+        // whose phone last reported hours ago may be anywhere and shouldn't pull the map out.
+        // This car always counts. If nothing is recent, fall back to everything.
+        val now = System.currentTimeMillis()
+        val withFix = vehicles.filter { it.hasFix }
+        val recent = withFix.filter { !it.isPerson || it.isThisCar || now - it.ts < STALE_FOR_FIT_MS }
+        val points = recent.ifEmpty { withFix }.map { LatLng(it.lat!!, it.lng!!) }
         if (points.isEmpty()) return
         followId = null
         didInitialFit = true
@@ -294,6 +300,9 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     }
 
     private companion object {
+        /** People not heard from in this long are left out of "fit all". */
+        const val STALE_FOR_FIT_MS = 3 * 60 * 60 * 1000L
+
         const val TAG = "MapRenderer"
         const val SOURCE = "vehicles"
         const val LAYER_HALO = "vehicles-halo"
