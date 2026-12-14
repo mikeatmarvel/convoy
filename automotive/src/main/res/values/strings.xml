@@ -49,17 +49,21 @@
     <string name="notif_text">Sharing this car\'s location</string>
 
     <!-- Location permission, explained before Android's dialog. Allow works only while parked. -->
-    <string name="perm_title">Let your family find this car</string>
-    <string name="perm_message">Convoy shares this car\'s location only with people you choose. Turn it off anytime.</string>
-    <string name="perm_allow">Continue</string>
+
+    <!-- Location permission (Apple HIG style: in context, one at a time, plain purpose). -->
+    <string name="perm_title">Share this car\'s location?</string>
+    <string name="perm_message">Your convoys can see where this car is. You choose who\'s in them.</string>
+    <string name="perm_bg_title">Share when Convoy is closed?</string>
+    <string name="perm_bg_message">Your convoys can see this car even when Convoy isn\'t open. Next, choose \"Allow all the time.\"</string>
+    <string name="perm_off_title">Location is off</string>
+    <string name="perm_off_message">To share this car, turn on location for Convoy in Settings.</string>
+    <string name="perm_continue">Continue</string>
     <string name="perm_not_now">Not now</string>
-    <string name="perm_bg_title">Keep sharing when Convoy is closed</string>
-    <string name="perm_bg_message">On the next screen, choose \"Allow all the time.\"</string>
-    <string name="perm_bg_allow">Continue</string>
-    <string name="perm_done">Location sharing is on</string>
-    <string name="perm_denied">Location is off. Turn it on from Convoy anytime.</string>
-    <string name="perm_row_off">Turn on location</string>
-    <string name="perm_row_off_text">So your family can find this car</string>
+    <string name="perm_open_settings">Open Settings</string>
+    <string name="perm_settings_hint">Go to Settings › Apps › Convoy › Permissions</string>
+    <string name="perm_done">Sharing this car\'s location</string>
+    <string name="perm_row_off">Share this car\'s location</string>
+    <string name="perm_row_off_text">Off</string>
     <string name="perm_row_partial">Share when Convoy is closed</string>
-    <string name="perm_row_partial_text">Tap to allow all the time</string>
+    <string name="perm_row_partial_text">Only while Convoy is open</string>
 </resources>

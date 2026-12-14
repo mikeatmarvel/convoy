@@ -2,8 +2,11 @@ package com.marvelapps.convoy.car
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -21,97 +24,100 @@ import com.marvelapps.convoy.R
 import com.marvelapps.convoy.location.LocationShareService
 
 /**
- * Explains location sharing before Android's permission dialog appears, in two steps:
- *  1. While using the app (fine location), which starts sharing right away.
- *  2. All the time (background location), so convoys still see the car after it restarts.
+ * Location permission, following Apple's Human Interface Guidelines for privacy prompts:
+ *  - Ask in context: only after the driver adds this car to an account (the moment sharing becomes
+ *    useful), or when they tap the location row on the map. Never on launch.
+ *  - One permission per ask. "While using" first; "all the time" is a separate, later ask the
+ *    driver starts from the map row. Notifications are not bundled in.
+ *  - One short explanation, then Android's own dialog. "Not now" is respected: no repeat prompts,
+ *    just a quiet row on the map.
+ *  - Once Android stops showing its dialog (denied twice), offer "Open Settings" instead.
  *
- * Android's permission dialog isn't allowed while driving, so Allow is parked-only: while the car
- * moves, the host greys it out and says why. The rest of the app keeps working either way.
+ * Android's dialog isn't allowed while driving, so the main button is parked-only.
  */
 class LocationPermissionScreen(carContext: CarContext) : Screen(carContext) {
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {
-                // Granted elsewhere (for example in Settings) while this screen was open.
-                if (LocationConsent.nextStep(carContext) == LocationConsent.Step.DONE) {
-                    LocationShareService.start(carContext)
-                    screenManager.pop()
-                }
+                // Granted in Settings while this screen was open: nothing left to ask.
+                val step = LocationConsent.nextStep(carContext)
+                if (step != LocationConsent.Step.FOREGROUND) LocationShareService.start(carContext)
+                if (step == LocationConsent.Step.DONE) screenManager.pop() else invalidate()
             }
         })
     }
 
     override fun onGetTemplate(): Template {
-        val background = LocationConsent.nextStep(carContext) != LocationConsent.Step.FOREGROUND
-        val title = carContext.getString(if (background) R.string.perm_bg_title else R.string.perm_title)
-        val message = carContext.getString(if (background) R.string.perm_bg_message else R.string.perm_message)
+        val step = LocationConsent.nextStep(carContext)
+        val background = step == LocationConsent.Step.BACKGROUND
+        val blocked = LocationConsent.isBlocked(carContext, background)
 
-        val allow = Action.Builder()
-            .setTitle(carContext.getString(if (background) R.string.perm_bg_allow else R.string.perm_allow))
+        val title: Int
+        val message: Int
+        val button: Int
+        when {
+            blocked -> { title = R.string.perm_off_title; message = R.string.perm_off_message; button = R.string.perm_open_settings }
+            background -> { title = R.string.perm_bg_title; message = R.string.perm_bg_message; button = R.string.perm_continue }
+            else -> { title = R.string.perm_title; message = R.string.perm_message; button = R.string.perm_continue }
+        }
+        val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
+
+        val primary = Action.Builder()
+            .setTitle(carContext.getString(button))
             .setFlags(Action.FLAG_PRIMARY)
-            .setBackgroundColor(CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK))
-            .setOnClickListener(ParkedOnlyOnClickListener.create { request(background) })
+            .setBackgroundColor(brand)
+            .setOnClickListener(ParkedOnlyOnClickListener.create {
+                if (blocked) openSettings() else request(background)
+            })
             .build()
         val later = Action.Builder()
             .setTitle(carContext.getString(R.string.perm_not_now))
-            .setOnClickListener {
-                LocationConsent.markAsked(carContext)
-                screenManager.pop()
-            }
+            .setOnClickListener { screenManager.pop() }
             .build()
 
-        return MessageTemplate.Builder(message)
-            .setTitle(title)
+        return MessageTemplate.Builder(carContext.getString(message))
+            .setTitle(carContext.getString(title))
             .setHeaderAction(Action.BACK)
-            .setIcon(
-                CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car))
-                    .setTint(CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK))
-                    .build()
-            )
-            .addAction(allow)
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car)).setTint(brand).build())
+            .addAction(primary)
             .addAction(later)
             .build()
     }
 
     private fun request(background: Boolean) {
-        LocationConsent.markAsked(carContext)
         val perms = if (background) {
             listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         } else {
-            buildList {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                // Lets the "sharing location" notification show; sharing works without it.
-                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         }
         carContext.requestPermissions(perms) { granted, _ ->
-            android.util.Log.i("LocationShare", "Permission result: granted=$granted")
-            when {
-                Manifest.permission.ACCESS_FINE_LOCATION in granted -> {
-                    LocationShareService.start(carContext)
-                    invalidate() // moves on to the "all the time" step, or closes
-                }
-                Manifest.permission.ACCESS_BACKGROUND_LOCATION in granted -> {
-                    CarToast.makeText(carContext, R.string.perm_done, CarToast.LENGTH_LONG).show()
-                    screenManager.pop()
-                }
-                else -> {
-                    CarToast.makeText(carContext, R.string.perm_denied, CarToast.LENGTH_LONG).show()
-                    screenManager.pop()
-                }
+            val wanted = if (background) Manifest.permission.ACCESS_BACKGROUND_LOCATION else Manifest.permission.ACCESS_FINE_LOCATION
+            if (wanted in granted) {
+                LocationShareService.start(carContext)
+                CarToast.makeText(carContext, R.string.perm_done, CarToast.LENGTH_SHORT).show()
+            } else {
+                LocationConsent.recordDenial(carContext, background)
             }
+            // One ask per visit: "all the time" is offered later from the map, never chained here.
+            screenManager.pop()
         }
+    }
+
+    private fun openSettings() {
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", carContext.packageName, null))
+        for (intent in listOf(details, Intent(Settings.ACTION_SETTINGS))) {
+            if (runCatching { carContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+        }
+        CarToast.makeText(carContext, R.string.perm_settings_hint, CarToast.LENGTH_LONG).show()
     }
 }
 
-/** Where the car is in the location consent flow, and whether we've already asked once. */
+/** Where the car is in the location consent flow. */
 object LocationConsent {
     enum class Step { FOREGROUND, BACKGROUND, DONE }
 
     private const val PREFS = "consent"
-    private const val ASKED = "location_asked"
 
     fun nextStep(ctx: Context): Step = when {
         !granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION) -> Step.FOREGROUND
@@ -119,13 +125,17 @@ object LocationConsent {
         else -> Step.DONE
     }
 
-    /** Show the explanation by itself only the first time; after that the map offers a row instead. */
-    fun shouldPromptOnLaunch(ctx: Context): Boolean =
-        nextStep(ctx) != Step.DONE && !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ASKED, false)
+    /** Android stops showing its dialog after two denials; from then on only Settings can change it. */
+    fun isBlocked(ctx: Context, background: Boolean): Boolean = denials(ctx, background) >= 2
 
-    fun markAsked(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ASKED, true).apply()
+    fun recordDenial(ctx: Context, background: Boolean) {
+        val p = prefs(ctx)
+        p.edit().putInt(key(background), denials(ctx, background) + 1).apply()
     }
+
+    private fun denials(ctx: Context, background: Boolean) = prefs(ctx).getInt(key(background), 0)
+    private fun key(background: Boolean) = if (background) "denied_bg" else "denied_fg"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun granted(ctx: Context, perm: String) =
         ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED

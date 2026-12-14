@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
-import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.marvelapps.convoy.ConvoyApp
@@ -35,12 +34,9 @@ class ConvoySession : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
         FleetRepository.start((carContext.applicationContext as ConvoyApp).appScope)
         val map = FleetMapScreen(carContext).also { mapScreen = it }
-        // Already allowed: start sharing. Never asked: explain first, with the map underneath.
+        // Already allowed: start sharing. Not allowed: no prompt on launch; we ask when the car is
+        // added to an account, and the map offers a quiet row meanwhile.
         if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
-        if (LocationConsent.shouldPromptOnLaunch(carContext)) {
-            carContext.getCarService(ScreenManager::class.java).push(map)
-            return LocationPermissionScreen(carContext)
-        }
         return map
     }
 

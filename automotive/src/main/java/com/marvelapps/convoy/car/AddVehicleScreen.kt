@@ -112,6 +112,10 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
                 CarToast.makeText(carContext, mode.success, CarToast.LENGTH_LONG).show()
                 code = null
                 screenManager.pop()
+                // The moment sharing becomes useful: ask for location now, in context.
+                if (mode == Mode.ADD && LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
+                    screenManager.push(LocationPermissionScreen(carContext))
+                }
             }
         }
     }
