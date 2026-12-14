@@ -10,23 +10,30 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.lifecycleScope
 import com.marvelapps.convoy.R
+import com.marvelapps.convoy.data.FleetRepository
+import kotlinx.coroutines.launch
 
 /**
- * This car's settings (the gear, once the car is on an account). Who sees the car is chosen on the
- * phone; "Sold this car?" takes it off every map right away.
+ * This car's settings (the gear, once the car is on an account): who can see it, and "Sold this car?".
  */
 class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
+
+    init {
+        lifecycleScope.launch { FleetRepository.viewers.collect { invalidate() } }
+    }
 
     override fun onGetTemplate(): Template {
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val list = ItemList.Builder()
             .addItem(
-                // Guidance only: choosing who sees the car happens on the phone, no code needed.
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.menu_share_title))
-                    .addText(carContext.getString(R.string.menu_share_text))
+                    .addText(summary())
                     .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CarViewersScreen(carContext)) }
                     .build()
             )
             .addItem(
@@ -45,6 +52,12 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
+    }
+
+    /** "Family, Hockey carpool" or "Only you". */
+    private fun summary(): String {
+        val v = FleetRepository.viewers.value ?: return carContext.getString(R.string.loading)
+        return if (v.isEmpty()) carContext.getString(R.string.viewers_only_you) else v.values.joinToString(", ") { it.name }
     }
 
     private fun icon(res: Int, tint: CarColor): CarIcon =

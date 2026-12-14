@@ -201,6 +201,20 @@
           ".validate": false
         }
       }
+    },
+    "carViewers": {
+      "$carId": {
+        ".read": "auth != null && (auth.uid === $carId || root.child('cars').child($carId).child('owner').val() === auth.uid)",
+        ".write": false
+      }
+    },
+    "carConvoyRequest": {
+      "$carId": {
+        "$c": {
+          ".write": "auth != null && auth.uid === $carId && root.child('cars').child($carId).child('owner').exists()",
+          ".validate": "newData.isBoolean()"
+        }
+      }
     }
   }
 }

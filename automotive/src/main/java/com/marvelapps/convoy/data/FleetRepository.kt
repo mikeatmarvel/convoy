@@ -102,6 +102,7 @@ object FleetRepository {
             // Lets the server recognize this car if it's added again under a new sign-in.
             com.marvelapps.convoy.ConvoyApp.deviceKey?.let { db.getReference("cars/$id/device").setValue(it) }
             watchHidden(id)
+            watchViewers(id)
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
                 onOwnerChanged(snap.getValue(String::class.java))
@@ -172,6 +173,36 @@ object FleetRepository {
     private var lastPeople: Map<String, String> = emptyMap()
     private var lastOwnerPhones: Set<String> = emptySet()
     private var hiddenFromThisCar: Set<String> = emptySet()
+
+    /** One convoy this car is in, as the car's "Who can see this car" screen shows it. */
+    data class ConvoyViewers(val name: String, val people: String, val count: Int)
+
+    private val _viewers = MutableStateFlow<Map<String, ConvoyViewers>?>(null)
+    /** Convoys this car is in, by id. Null until loaded. */
+    val viewers: StateFlow<Map<String, ConvoyViewers>?> = _viewers
+
+    private fun watchViewers(self: String) {
+        db.getReference("carViewers/$self").listen { snap ->
+            if (!snap.exists()) { _viewers.value = emptyMap(); return@listen }
+            _viewers.value = snap.children.filter { it.key?.startsWith("_") == false }.associate { c ->
+                c.key!! to ConvoyViewers(
+                    name = c.child("name").getValue(String::class.java) ?: "Convoy",
+                    people = c.child("people").getValue(String::class.java) ?: "",
+                    count = (c.child("count").value as? Number)?.toInt() ?: 0,
+                )
+            }
+        }
+    }
+
+    /** Add this car to one of the owner's convoys, or take it out. The server checks and applies it. */
+    fun setInConvoy(convoyId: String, on: Boolean) {
+        val self = _thisCarId.value ?: return
+        _viewers.value?.let { cur ->
+            // Show the change right away; the server's answer replaces this.
+            _viewers.value = if (on) cur + (convoyId to ConvoyViewers(_convoys.value[convoyId] ?: "Convoy", "", 0)) else cur - convoyId
+        }
+        db.getReference("carConvoyRequest/$self/$convoyId").setValue(on)
+    }
 
     private fun watchHidden(self: String) {
         db.getReference("hiddenFromCar/$self").listen { snap ->

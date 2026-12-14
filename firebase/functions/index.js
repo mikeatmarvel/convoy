@@ -104,6 +104,28 @@ async function recomputeUser(uid) {
 async function recomputeCircle(circleId) {
   const members = Object.keys((await val(`circleMembers/${circleId}`)) || {});
   await Promise.all(members.map(recomputeUser));
+  const cars = Object.keys((await val(`circleCars/${circleId}`)) || {});
+  await Promise.all(cars.map(refreshCarViewers));
+}
+
+/**
+ * carViewers/{carId}: for the car's own "Who can see this car" screen. One entry per convoy the car
+ * is in, with that convoy's name and its people's first names (the owner shows as "You").
+ */
+async function refreshCarViewers(carId) {
+  const owner = await val(`cars/${carId}/owner`);
+  if (!owner) { await db.ref(`carViewers/${carId}`).set(null); return; }
+  const out = {};
+  for (const c of Object.keys((await val(`carCircles/${carId}`)) || {})) {
+    const [circle, members] = await Promise.all([val(`circles/${c}`), val(`circleMembers/${c}`)]);
+    if (!circle) continue;
+    const names = Object.entries(members || {})
+      .map(([uid, m]) => (uid === owner ? "You" : String((m && m.name) || "Member").split(" ")[0]))
+      .sort((a, b) => (a === "You" ? -1 : b === "You" ? 1 : a.localeCompare(b)));
+    out[c] = { name: circle.name || "Convoy", people: names.join(", "), count: names.length };
+  }
+  out._v = 1; // marks "computed", so an empty list means "no one", not "not built yet"
+  await db.ref(`carViewers/${carId}`).set(out);
 }
 
 exports.onMemberWrite = onValueWritten("/circleMembers/{c}/{uid}", async (event) => {
@@ -113,6 +135,22 @@ exports.onMemberWrite = onValueWritten("/circleMembers/{c}/{uid}", async (event)
 
 exports.onCircleCarWrite = onValueWritten("/circleCars/{c}/{carId}", async (event) => {
   await recomputeCircle(event.params.c);
+  await refreshCarViewers(event.params.carId); // also covers a car just taken out of this convoy
+});
+
+// The car's own "Who can see this car" switches. Only the owner's convoys; the car must be on an account.
+exports.onCarConvoyRequest = onValueWritten("/carConvoyRequest/{carId}/{c}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const { carId, c } = event.params;
+  const on = event.data.after.val() === true;
+  const owner = await val(`cars/${carId}/owner`);
+  const updates = { [`carConvoyRequest/${carId}/${c}`]: null };
+  if (owner && (await val(`userCircles/${owner}/${c}`))) {
+    updates[`circleCars/${c}/${carId}`] = on ? { addedBy: owner } : null;
+    updates[`carCircles/${carId}/${c}`] = on ? true : null;
+    if (!on) updates[`placeState/${c}/${carId}`] = null;
+  }
+  await db.ref().update(updates);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -480,6 +518,7 @@ async function detachCar(carId, owner, updates) {
   updates[`cars/${carId}/owner`] = null;
   updates[`cars/${carId}/addedAt`] = null;
   updates[`locations/${carId}`] = null;
+  updates[`carViewers/${carId}`] = null;
   await unshareCarEverywhere(carId, updates);
   await clearCarHides(carId, updates);
 }
@@ -597,5 +636,9 @@ exports.onPresenceWrite = onValueWritten("/presence/{uid}", async (event) => {
 });
 
 exports.onCarLocationWrite = onValueWritten("/locations/{carId}", async (event) => {
+  // Cars added before carViewers existed: build it once.
+  if (event.data.after.exists() && !(await val(`carViewers/${event.params.carId}/_v`))) {
+    await refreshCarViewers(event.params.carId);
+  }
   await checkPlaces(event.params.carId, "c", event.data.after.val());
 });

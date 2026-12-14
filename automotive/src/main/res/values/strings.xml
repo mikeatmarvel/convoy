@@ -15,7 +15,6 @@
 
     <!-- + menu once the car is on an account. The car never decides; the phone does. -->
     <string name="menu_share_title">Who can see this car</string>
-    <string name="menu_share_text">On your phone, tap this car</string>
     <string name="menu_transfer_title">Sold this car?</string>
     <string name="menu_transfer_text">Remove it from every map</string>
     <string name="transfer_title">Move to a new owner</string>
@@ -75,4 +74,9 @@
     <string name="sold_remove">Remove</string>
     <string name="sold_cancel">Cancel</string>
     <string name="sold_done">Car removed</string>
+    <string name="viewers_only_you">Only you</string>
+    <string name="viewers_off">Can\'t see this car</string>
+    <string name="viewers_on">Can see this car</string>
+    <string name="viewers_no_convoys">You\'re not in any convoys yet. Start one on your phone.</string>
+    <string name="loading">Loading…</string>
 </resources>
