@@ -165,6 +165,12 @@
         ".read": "auth != null && (auth.uid === $uid || root.child('cars').child(auth.uid).child('owner').val() === $uid)",
         ".write": false
       }
+    },
+    "hiddenFrom": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
     }
   }
 }

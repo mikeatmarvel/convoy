@@ -7,6 +7,7 @@ import 'activity_page.dart';
 import 'add_car_page.dart';
 import 'car_convoys.dart';
 import 'circle_page.dart';
+import 'detail_sheets.dart';
 import 'map/fleet_map.dart';
 import 'onboarding_pages.dart';
 import 'sharing_consent.dart';
@@ -276,6 +277,8 @@ class _PeopleSheet extends StatelessWidget {
               leading: _Avatar(name: m.name, color: PinColors.paused),
               title: Text(m.name),
               subtitle: const Text('Location paused'),
+              trailing: _hiddenIcon(context, m.uid),
+              onTap: () => showPersonSheet(context, uid: m.uid, name: m.name),
             ));
     }
     final cars = pins.where((p) => p.kind == PinKind.car).toList()..sort((a, b) => a.name.compareTo(b.name));
@@ -306,15 +309,8 @@ class _PeopleSheet extends StatelessWidget {
               leading: _Avatar(icon: Icons.directions_car, color: car.isMoving(now) ? PinColors.carMoving : PinColors.carParked),
               title: Text(car.name),
               subtitle: Text(_carStatus(car, now)),
-              trailing: car.isMine
-                  ? IconButton(
-                      tooltip: 'Who can see this car',
-                      icon: const Icon(Icons.group_outlined),
-                      onPressed: () => Navigator.push(context,
-                          MaterialPageRoute(builder: (_) => WhoCanSeeCarPage(carId: car.id, carName: car.name))),
-                    )
-                  : null,
-              onTap: () => onTapPin(car.id),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showCarSheet(context, car: car, onShowOnMap: () => onTapPin(car.id)),
             ),
           if (cars.isEmpty)
             const ListTile(
@@ -343,10 +339,26 @@ class _PeopleSheet extends StatelessWidget {
       leading: _Avatar(name: p.name, color: p.isMe ? PinColors.me : PinColors.person),
       title: Text(p.isMe ? '${p.name} (you)' : p.name),
       subtitle: Text(status),
-      trailing: p.battery == null ? null : _Battery(level: p.battery!, charging: p.charging),
-      onTap: () => onTapPin(p.id),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (!p.isMe && state.hiddenFrom.contains(p.id)) _hiddenIcon(context, p.id)!,
+        if (p.battery != null) _Battery(level: p.battery!, charging: p.charging),
+      ]),
+      onTap: p.isMe
+          ? () => onTapPin(p.id)
+          : () => showPersonSheet(context, uid: p.id, name: p.name, onShowOnMap: () => onTapPin(p.id)),
     );
   }
+
+  /// Shown next to anyone you've hidden your location from.
+  Widget? _hiddenIcon(BuildContext context, String uid) => state.hiddenFrom.contains(uid)
+      ? Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Tooltip(
+            message: "Can't see you",
+            child: Icon(Icons.location_off_outlined, size: 18, color: ConvoyColors.of(context).inkMuted),
+          ),
+        )
+      : null;
 
   String _carStatus(Pin car, int now) {
     if (!car.hasFix) return 'Waiting for GPS…';

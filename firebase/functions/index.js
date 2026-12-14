@@ -73,6 +73,8 @@ async function recomputeUser(uid) {
     vis[id] = vis[id] || entry;
     vis[id].in = Object.assign(vis[id].in || {}, { [c]: true });
   };
+  // People who chose to hide their location from this viewer.
+  const hiddenBy = async (m) => !!(await val(`hiddenFrom/${m}/${uid}`));
   for (const c of circles) {
     const [members, cars, circleName] = await Promise.all([
       val(`circleMembers/${c}`), val(`circleCars/${c}`), val(`circles/${c}/name`),
@@ -80,7 +82,7 @@ async function recomputeUser(uid) {
     names[c] = circleName || "Convoy";
     for (const [m, info] of Object.entries(members || {})) {
       if (m === uid) { selfSharing = selfSharing || !!info.sharing; selfName = info.name; continue; }
-      if (info.sharing) add(m, { t: "p", name: info.name || "Member" }, c);
+      if (info.sharing && !(await hiddenBy(m))) add(m, { t: "p", name: info.name || "Member" }, c);
     }
     for (const car of Object.keys(cars || {})) add(car, { t: "c" }, c);
   }
@@ -408,6 +410,17 @@ exports.answerCarShare = onCall(async (req) => {
   return { ok: true };
 });
 
+// Hide (or show again) my location from one person, across every convoy we share.
+exports.setHiddenFrom = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const viewer = String((req.data && req.data.uid) || "");
+  if (!viewer || viewer === uid) throw new HttpsError("invalid-argument", "Pick someone else.");
+  if (!(await sharedConvoys(uid, viewer)).length) throw new HttpsError("permission-denied", "You're not in a convoy together.");
+  await db.ref(`hiddenFrom/${uid}/${viewer}`).set(req.data.hidden ? true : null);
+  await recomputeUser(viewer);
+  return { ok: true };
+});
+
 exports.removeCar = onCall(async (req) => {
   const uid = requirePhoneUser(req);
   const carId = String((req.data && req.data.carId) || "");
@@ -473,18 +486,19 @@ async function checkPlaces(subjectId, kind, loc) {
     for (const e of events) {
       await db.ref(`activity/${c}`).push({ ...e, kind, subjectId, subjectName: name, ts: TS });
       const verb = e.type === "arrived" ? "arrived at" : "left";
-      await notifyCircle(c, subjectId, `${name} ${verb} ${e.placeName}`);
+      const hidden = kind === "p" ? Object.keys((await val(`hiddenFrom/${subjectId}`)) || {}) : [];
+      await notifyCircle(c, subjectId, `${name} ${verb} ${e.placeName}`, hidden);
     }
   }
 }
 
-async function notifyCircle(circleId, exceptUid, body) {
+async function notifyCircle(circleId, exceptUid, body, skip = []) {
   const members = (await val(`circleMembers/${circleId}`)) || {};
   const circleName = (await val(`circles/${circleId}/name`)) || "Convoy";
   const tokenOwners = [];
   const tokens = [];
   for (const [uid, m] of Object.entries(members)) {
-    if (uid === exceptUid || m.notify === false) continue;
+    if (uid === exceptUid || m.notify === false || skip.includes(uid)) continue;
     for (const t of Object.keys((await val(`fcmTokens/${uid}`)) || {})) { tokens.push(t); tokenOwners.push(uid); }
   }
   if (!tokens.length) return;

@@ -27,6 +27,8 @@ class AppState extends ChangeNotifier {
   /// People/cars I'm allowed to see (from visibleTo) + my cars + me.
   final Map<String, Pin> pins = {};
   final Set<String> myCarIds = {};
+  /// People I've hidden my location from (across every convoy).
+  final Set<String> hiddenFrom = {};
 
   /// People asking me to share one of my cars with a convoy.
   List<CarShareRequest> carRequests = [];
@@ -88,6 +90,13 @@ class AppState extends ChangeNotifier {
         ..addAll(((e.snapshot.value as Map?) ?? {}).keys.cast<String>());
       _syncPins();
     }));
+
+    _rootSubs.add(_db.ref('hiddenFrom/$uid').onValue.listen((e) {
+      hiddenFrom
+        ..clear()
+        ..addAll(((e.snapshot.value as Map?) ?? {}).keys.cast<String>());
+      notifyListeners();
+    }, onError: (_) {}));
 
     _rootSubs.add(_db.ref('carRequests/$uid').onValue.listen((e) {
       final v = (e.snapshot.value as Map?) ?? {};
@@ -244,6 +253,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> setSharing(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/sharing').set(on);
+
+  /// Show or hide my location from one person. Updates right away here; the server follows.
+  Future<void> setHiddenFrom(String otherUid, bool hidden) async {
+    hidden ? hiddenFrom.add(otherUid) : hiddenFrom.remove(otherUid);
+    notifyListeners();
+    try {
+      await _call('setHiddenFrom', {'uid': otherUid, 'hidden': hidden});
+    } catch (e) {
+      hidden ? hiddenFrom.remove(otherUid) : hiddenFrom.add(otherUid);
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   Future<void> setNotify(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/notify').set(on);
