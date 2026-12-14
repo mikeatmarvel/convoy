@@ -60,6 +60,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     private var styleIsDark = false
 
     private var surfaceWidth = 0
+    private var surfaceDensity = 1f
     private var surfaceHeight = 0
     private var visibleArea: Rect? = null
 
@@ -75,6 +76,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         release()
         surfaceWidth = container.width
         surfaceHeight = container.height
+        surfaceDensity = container.dpi / 160f
 
         val dm = carContext.getSystemService(DisplayManager::class.java)
         val vd = dm.createVirtualDisplay(
@@ -101,6 +103,10 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         mv.getMapAsync { m ->
             map = m
             m.uiSettings.setAllGesturesEnabled(false) // host owns touch
+            // Never zoom out so far that the world shows twice side by side: one world must at
+            // least fill the screen's width. And keep the camera off the edges of the world.
+            m.setMinZoomPreference(minZoomForOneWorld())
+            m.setLatLngBoundsForCameraTarget(LatLngBounds.from(85.0, 180.0, -85.0, -180.0))
             loadStyle()
         }
     }
@@ -171,15 +177,36 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         } else {
             val area = visibleArea ?: Rect(0, 0, surfaceWidth, surfaceHeight)
             val pad = 96
-            CameraUpdateFactory.newLatLngBounds(
-                LatLngBounds.Builder().includes(points).build(),
-                area.left + pad,
-                area.top + pad,
-                (surfaceWidth - area.right).coerceAtLeast(0) + pad,
-                (surfaceHeight - area.bottom).coerceAtLeast(0) + pad,
+            // The list panel covers the left of the screen. Keep at least half the width for the
+            // pins, so a wide panel can't push the zoom out to the whole planet.
+            val maxSide = surfaceWidth / 4
+            val bounds = LatLngBounds.Builder().includes(points).build()
+            val camera = m.getCameraForLatLngBounds(
+                bounds,
+                intArrayOf(
+                    (area.left + pad).coerceAtMost(maxSide * 2),
+                    (area.top + pad).coerceAtMost(surfaceHeight / 4),
+                    ((surfaceWidth - area.right).coerceAtLeast(0) + pad).coerceAtMost(maxSide),
+                    ((surfaceHeight - area.bottom).coerceAtLeast(0) + pad).coerceAtMost(surfaceHeight / 4),
+                ),
             )
+            if (camera != null) {
+                CameraUpdateFactory.newCameraPosition(
+                    org.maplibre.android.camera.CameraPosition.Builder(camera)
+                        .zoom(camera.zoom.coerceIn(minZoomForOneWorld(), 15.0))
+                        .build()
+                )
+            } else {
+                CameraUpdateFactory.newLatLngBounds(bounds, pad)
+            }
         }
         if (animate) m.animateCamera(update, 600) else m.moveCamera(update)
+    }
+
+    /** The zoom at which one copy of the world is exactly as wide as the screen. */
+    private fun minZoomForOneWorld(): Double {
+        val worldAtZ0 = 512.0 * surfaceDensity.coerceAtLeast(0.5f)
+        return (ln(surfaceWidth / worldAtZ0) / ln(2.0)).coerceAtLeast(0.0)
     }
 
     fun onDayNightChanged() {
