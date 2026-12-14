@@ -1,6 +1,8 @@
 package com.marvelapps.convoy
 
+import android.annotation.SuppressLint
 import android.app.Application
+import android.provider.Settings
 import com.google.firebase.Firebase
 import com.google.firebase.database.database
 import kotlinx.coroutines.CoroutineScope
@@ -15,8 +17,26 @@ class ConvoyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        deviceKey = hashedDeviceKey()
         // Keep last-known pins and queue location writes while the car has no signal (garages, tunnels).
         Firebase.database.setPersistenceEnabled(true)
         MapLibre.getInstance(this)
+    }
+
+    /**
+     * A hash of this install's ANDROID_ID: the same car keeps the same key across reinstalls and
+     * cleared data (unlike the anonymous sign-in), so the server can spot a re-added car. Hashed so
+     * the raw ID never leaves the car.
+     */
+    @SuppressLint("HardwareIds")
+    private fun hashedDeviceKey(): String? {
+        val raw = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: return null
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest("convoy:$raw".toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    companion object {
+        @Volatile var deviceKey: String? = null
+            private set
     }
 }

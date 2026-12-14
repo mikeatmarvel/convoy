@@ -28,6 +28,7 @@ class _ClaimCarPageState extends State<ClaimCarPage> {
   void _flowFinished(Map? res) {
     clearCarCodeFromUrl();
     if (res?['status'] != 'mine') return _finish();
+    if (res!['isNew'] == false && res['movedFromAnotherAccount'] != true) return _finish(); // nothing new to celebrate
     setState(() {
       _carName = (res!['name'] as String?) ?? 'Your car';
       _madeConvoy = res['createdCircle'] != null;

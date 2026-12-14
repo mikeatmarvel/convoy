@@ -99,6 +99,8 @@ object FleetRepository {
             val id = signInWithRetry()
             Log.i(TAG, "Car signed in as $id")
             _thisCarId.value = id
+            // Lets the server recognize this car if it's added again under a new sign-in.
+            com.marvelapps.convoy.ConvoyApp.deviceKey?.let { db.getReference("cars/$id/device").setValue(it) }
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
                 onOwnerChanged(snap.getValue(String::class.java))

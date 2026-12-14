@@ -302,12 +302,39 @@ exports.claimCar = onCall(async (req) => {
   updates[`cars/${carId}/name`] = finalName;
   if (prevOwner !== uid) updates[`cars/${carId}/addedAt`] = TS;
   updates[`owners/${uid}/cars/${carId}`] = true;
+
+  // Same physical car added again under a new sign-in (reinstall, cleared data): retire the old
+  // entry so it doesn't show up twice, and keep its convoys for the new one.
+  let inheritedConvoys = {};
+  let readded = false;
+  let keptName = null;
+  const device = await val(`cars/${carId}/device`);
+  if (device && prevOwner !== uid) {
+    for (const oldId of Object.keys((await val(`owners/${uid}/cars`)) || {})) {
+      if (oldId === carId || (await val(`cars/${oldId}/device`)) !== device) continue;
+      readded = true;
+      keptName = keptName || (await val(`cars/${oldId}/name`));
+      inheritedConvoys = { ...inheritedConvoys, ...((await val(`carCircles/${oldId}`)) || {}) };
+      updates[`owners/${uid}/cars/${oldId}`] = null;
+      updates[`cars/${oldId}/owner`] = null;
+      updates[`cars/${oldId}/addedAt`] = null;
+      updates[`locations/${oldId}`] = null;
+      await unshareCarEverywhere(oldId, updates);
+    }
+  }
+  if (keptName) updates[`cars/${carId}/name`] = keptName;
   updates[`claims/${code}`] = null; // the car listens for this delete as its "done" signal
+  // Tell the car what happened before the claim disappears, so it shows the right message.
+  await claimRef.child("result").set(moved ? "moved" : (prevOwner === uid || readded) ? "already" : "added");
 
   // A brand-new car with nowhere to show up: give it a "Family" convoy, or the person's only convoy,
   // pre-checked. The phone then asks "Who can see this car?" so nothing is decided silently.
   let createdCircle = null;
-  if (prevOwner !== uid) {
+  for (const c of Object.keys(inheritedConvoys)) {
+    updates[`circleCars/${c}/${carId}`] = { addedBy: uid };
+    updates[`carCircles/${carId}/${c}`] = true;
+  }
+  if (prevOwner !== uid && !readded) {
     const mine = Object.keys((await val(`userCircles/${uid}`)) || {});
     let preselect = null;
     if (!mine.length && data.ensureCircle) {
@@ -327,8 +354,8 @@ exports.claimCar = onCall(async (req) => {
   return {
     status: "mine",
     carId,
-    name: finalName,
-    isNew: prevOwner !== uid,
+    name: keptName || finalName,
+    isNew: prevOwner !== uid && !readded,
     movedFromAnotherAccount: moved,
     createdCircle: createdCircle ? { name: "Family", inviteCode: createdCircle.inviteCode } : null,
     convoys: await convoysForCar(uid, carId),

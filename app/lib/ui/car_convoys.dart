@@ -59,7 +59,7 @@ class CarScanFlow extends StatefulWidget {
   State<CarScanFlow> createState() => _CarScanFlowState();
 }
 
-enum _Stage { working, pick, ask, move, failed }
+enum _Stage { working, pick, already, ask, move, failed }
 
 class _CarScanFlowState extends State<CarScanFlow> {
   _Stage _stage = _Stage.working;
@@ -82,6 +82,7 @@ class _CarScanFlowState extends State<CarScanFlow> {
         _stage = switch (res['status']) {
           'member' => _Stage.ask,
           'other' => _Stage.move,
+          _ when res['isNew'] == false && res['movedFromAnotherAccount'] != true => _Stage.already,
           _ => _Stage.pick,
         };
       });
@@ -130,6 +131,17 @@ class _CarScanFlowState extends State<CarScanFlow> {
           initial: ConvoyOption.listFrom(res['convoys']),
           onDone: (_) => widget.onFinished(res),
         ),
+      _Stage.already => _Centered(children: [
+          Icon(Icons.check_circle_outline, size: 48, color: c.brand),
+          const SizedBox(height: Space.s4),
+          Text('$carName is already on your account', style: t.headlineSmall, textAlign: TextAlign.center),
+          const SizedBox(height: Space.s6),
+          FilledButton(onPressed: () => widget.onFinished(res), child: const Text('Done')),
+          TextButton(
+            onPressed: () => setState(() => _stage = _Stage.pick),
+            child: const Text('Choose who can see it'),
+          ),
+        ]),
       _Stage.ask => AskOwnerToShare(
           carId: res['carId'] as String,
           carName: carName,

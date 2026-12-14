@@ -13,8 +13,8 @@ import androidx.core.graphics.drawable.IconCompat
 import com.marvelapps.convoy.R
 
 /**
- * What + offers once this car is on an account. Three plain choices; the first and last just show a
- * QR code, and the phone that scans it does the deciding.
+ * What + offers once this car is on an account. Who sees the car is chosen on the phone (no code);
+ * the only thing that needs a code here is handing the car to a new owner.
  */
 class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -22,20 +22,11 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val list = ItemList.Builder()
             .addItem(
+                // Guidance only: choosing who sees the car happens on the phone, no code needed.
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.menu_share_title))
                     .addText(carContext.getString(R.string.menu_share_text))
                     .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext, AddVehicleScreen.Mode.SHARE)) }
-                    .build()
-            )
-            .addItem(
-                // Information only: a car can't add a different car. That car shows its own code.
-                Row.Builder()
-                    .setTitle(carContext.getString(R.string.menu_add_title))
-                    .addText(carContext.getString(R.string.menu_add_text))
-                    .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
                     .build()
             )
             .addItem(

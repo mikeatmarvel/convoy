@@ -14,19 +14,12 @@
     <string name="add_manual_text">Code %1$s</string>
 
     <!-- + menu once the car is on an account. The car never decides; the phone does. -->
-    <string name="menu_share_title">Choose who can see this car</string>
-    <string name="menu_share_text">Pick convoys on your phone</string>
-    <string name="menu_add_title">Add another car</string>
-    <string name="menu_add_text">Open Convoy in that car and tap +</string>
+    <string name="menu_share_title">Who can see this car</string>
+    <string name="menu_share_text">On your phone, tap this car</string>
     <string name="menu_transfer_title">Sold this car?</string>
     <string name="menu_transfer_text">New owner scans a code to take it over</string>
-
-    <string name="share_title">Choose who can see this car</string>
-    <string name="share_scan_text">Pick convoys on your phone, then save</string>
-    <string name="share_success">Finish on your phone</string>
     <string name="transfer_title">Move to a new owner</string>
     <string name="transfer_scan_text">New owner scans and confirms on their phone</string>
-    <string name="transfer_success">Car moved to new owner</string>
 
     <!-- "Showing:" switcher: which convoy the map shows. Viewing only. -->
     <string name="showing">Showing: %1$s</string>
@@ -74,4 +67,6 @@
     <string name="welcome_later">Later</string>
     <string name="onboard_row_title">Add this car</string>
     <string name="onboard_row_text">Takes 30 seconds with your phone</string>
+    <string name="claim_already">Already on your account</string>
+    <string name="claim_moved">Car moved to new owner</string>
 </resources>

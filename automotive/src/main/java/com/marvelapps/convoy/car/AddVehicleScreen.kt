@@ -47,15 +47,13 @@ import kotlin.coroutines.resume
  * Puts a QR code on the car screen. Every decision happens on the phone that scans it; the car
  * makes no choices. The same code serves three purposes, which only change the words here:
  *  - ADD: this car isn't on an account yet.
- *  - SHARE: the owner picks which convoys can see this car.
  *  - TRANSFER: a new owner scans and confirms "Move to my account" on their phone.
  */
 class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD) : Screen(carContext) {
 
-    enum class Mode(val title: Int, val scanText: Int, val success: Int) {
-        ADD(R.string.add_title, R.string.add_scan_text, R.string.add_success),
-        SHARE(R.string.share_title, R.string.share_scan_text, R.string.share_success),
-        TRANSFER(R.string.transfer_title, R.string.transfer_scan_text, R.string.transfer_success),
+    enum class Mode(val title: Int, val scanText: Int) {
+        ADD(R.string.add_title, R.string.add_scan_text),
+        TRANSFER(R.string.transfer_title, R.string.transfer_scan_text),
     }
 
     private var code: String? = null
@@ -105,15 +103,23 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
     /** The cloud function deletes the claim when the phone redeems it — that's our success signal. */
     private fun watchClaim(c: String) {
         var seen = false
+        var result: String? = null
         claimSub = FleetRepository.claimRef(c).listen { snap ->
             if (snap.exists()) {
                 seen = true
+                snap.child("result").getValue(String::class.java)?.let { result = it }
             } else if (seen && c == code && deletingCode != c) {
-                CarToast.makeText(carContext, mode.success, CarToast.LENGTH_LONG).show()
+                // Say what actually happened, whichever screen the code was shown from.
+                val message = when (result) {
+                    "already" -> R.string.claim_already
+                    "moved" -> R.string.claim_moved
+                    else -> R.string.add_success
+                }
+                CarToast.makeText(carContext, message, CarToast.LENGTH_LONG).show()
                 code = null
                 screenManager.pop()
                 // The moment sharing becomes useful: ask for location now, in context.
-                if (mode == Mode.ADD && LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
+                if (result != "already" && LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
                     screenManager.push(LocationPermissionScreen(carContext))
                 }
             }
