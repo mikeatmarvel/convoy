@@ -100,6 +100,13 @@ Future<void> showCarSheet(BuildContext context, {required Pin car, VoidCallback?
                   Navigator.push(context, MaterialPageRoute(builder: (_) => WhoCanSeeCarPage(carId: car.id, carName: car.name)));
                 },
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.phone_iphone),
+                title: const Text('Fill in with my phone'),
+                subtitle: const Text("When the car has no signal, your phone updates it while you drive"),
+                value: s.phoneFallbackCar == car.id,
+                onChanged: (on) => _run(ctx, () => s.setPhoneFallbackCar(on ? car.id : null)),
+              ),
               ListTile(
                 leading: Icon(Icons.circle, color: PinIcons.carColor(car.color) ?? Theme.of(ctx).disabledColor),
                 title: const Text('Color'),

@@ -31,6 +31,8 @@ class AppState extends ChangeNotifier {
   final Set<String> hiddenFrom = {};
   /// Cars I've removed from my own list and map. Only changes what I see.
   final Set<String> mutedCars = {};
+  /// My car whose location my phone fills in when the car can't report (null: none).
+  String? phoneFallbackCar;
 
   /// People asking me to share one of my cars with a convoy.
   List<CarShareRequest> carRequests = [];
@@ -97,6 +99,11 @@ class AppState extends ChangeNotifier {
       hiddenFrom
         ..clear()
         ..addAll(((e.snapshot.value as Map?) ?? {}).keys.cast<String>());
+      notifyListeners();
+    }, onError: (_) {}));
+
+    _rootSubs.add(_db.ref('prefs/$uid/phoneFallbackCar').onValue.listen((e) {
+      phoneFallbackCar = e.snapshot.value as String?;
       notifyListeners();
     }, onError: (_) {}));
 
@@ -283,6 +290,9 @@ class AppState extends ChangeNotifier {
       rethrow;
     }
   }
+
+  /// Let my phone fill in this car's location when the car can't (one car at a time), or stop.
+  Future<void> setPhoneFallbackCar(String? carId) => _db.ref('prefs/$uid/phoneFallbackCar').set(carId);
 
   /// Set one of my cars' color for everyone ("#RRGGBB"), or null for the default.
   Future<void> setCarColor(String carId, String? hex) => _db.ref('cars/$carId/color').set(hex);

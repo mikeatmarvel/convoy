@@ -524,6 +524,30 @@ async function detachCar(carId, owner, updates) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Where a car's location comes from. The car's own GPS (the Convoy car app's background service)
+// always wins. The owner's phone fills in only as a last resort: when the car hasn't reported for
+// CAR_SILENT_MS (no data plan, no signal), or for a car that can't run Convoy itself
+// (kind "projection": CarPlay / Android Auto), where the phone is the only source.
+
+const CAR_SILENT_MS = 10 * 60 * 1000;
+
+exports.onPhoneCarFix = onValueWritten("/carFixFromPhone/{carId}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const carId = event.params.carId;
+  const fix = event.data.after.val() || {};
+  await db.ref(`carFixFromPhone/${carId}`).remove();
+  const [kind, current] = await Promise.all([val(`cars/${carId}/kind`), val(`locations/${carId}`)]);
+  const carIsSilent = !current || current.source === "phone" || Date.now() - (current.ts || 0) > CAR_SILENT_MS;
+  if (kind !== "projection" && !carIsSilent) return; // the car is reporting; its GPS wins
+  await db.ref(`locations/${carId}`).set({
+    lat: fix.lat, lng: fix.lng,
+    acc: typeof fix.acc === "number" ? fix.acc : null,
+    speed: typeof fix.speed === "number" ? fix.speed : null,
+    ts: fix.ts, source: "phone",
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Preset messages from a car: to one person, one car, or a whole convoy. Presets only (no free text
 // while driving), so the server holds the wording.
 

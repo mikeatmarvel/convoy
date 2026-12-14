@@ -349,6 +349,7 @@ object FleetRepository {
                 "speed" to loc.speed.toDouble(),
                 "acc" to loc.accuracy.toDouble(),
                 "ts" to loc.time,
+                "source" to "car", // the car's own GPS: always preferred over a phone's
             )
         ).addOnSuccessListener { Log.d(TAG, "Location saved") }
             .addOnFailureListener { Log.e(TAG, "Location write refused: ${it.message}") }

@@ -59,6 +59,9 @@
         },
         "$other": {
           ".validate": false
+        },
+        "source": {
+          ".validate": "newData.val() === 'car'"
         }
       }
     },
@@ -203,6 +206,9 @@
         },
         "$other": {
           ".validate": false
+        },
+        "phoneFallbackCar": {
+          ".validate": "newData.isString() && root.child('cars').child(newData.val()).child('owner').val() === $uid"
         }
       }
     },
@@ -234,6 +240,12 @@
         "$mid": {
           ".write": "auth != null && auth.uid === $carId && !newData.exists()"
         }
+      }
+    },
+    "carFixFromPhone": {
+      "$carId": {
+        ".write": "auth != null && root.child('cars').child($carId).child('owner').val() === auth.uid",
+        ".validate": "newData.hasChildren(['lat','lng','ts']) && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 300000"
       }
     }
   }

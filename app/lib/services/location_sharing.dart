@@ -124,6 +124,9 @@ class LocationSharing extends ChangeNotifier {
     if (since.inSeconds >= 10 && (moved >= 25 || since.inMinutes >= 3)) _send(uid, pos);
   }
 
+  /// About 25 km/h: fast enough that I'm probably in a car, not walking.
+  static const _drivingSpeed = 7.0;
+
   Future<void> _send(String uid, Position pos) async {
     _lastSent = pos;
     _lastSentAt = DateTime.now();
@@ -134,6 +137,19 @@ class LocationSharing extends ChangeNotifier {
       final s = await _battery.batteryState;
       charging = s == BatteryState.charging || s == BatteryState.full;
     } catch (_) {/* not available on some browsers */}
+    // Last resort for a car that can't report itself (no data plan, no signal): while I'm
+    // driving, my phone's fix goes to the car I chose. The server only uses it if the car has
+    // been silent for a while; the car's own GPS always wins.
+    final fallbackCar = AppState.instance.phoneFallbackCar;
+    if (fallbackCar != null && pos.speed >= _drivingSpeed) {
+      FirebaseDatabase.instance.ref('carFixFromPhone/$fallbackCar').set({
+        'lat': pos.latitude,
+        'lng': pos.longitude,
+        'acc': pos.accuracy,
+        'speed': pos.speed,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      }).catchError((_) {});
+    }
     await FirebaseDatabase.instance.ref('presence/$uid').set({
       'lat': pos.latitude,
       'lng': pos.longitude,
