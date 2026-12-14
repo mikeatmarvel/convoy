@@ -43,7 +43,7 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.car_color))
                     .addText(colorName())
-                    .setImage(PinColors.icon(carContext, R.drawable.ic_car, thisCarColor()), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, R.drawable.ic_car, thisCarColor()), Row.IMAGE_TYPE_SMALL)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(CarColorScreen(carContext)) }
                     .build()

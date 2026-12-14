@@ -25,7 +25,7 @@ class CarColorScreen(carContext: CarContext) : Screen(carContext) {
             list.addItem(
                 Row.Builder()
                     .setTitle(if (hex.equals(current, ignoreCase = true)) "$name ✓" else name)
-                    .setImage(PinColors.icon(carContext, R.drawable.ic_car, c), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, R.drawable.ic_car, c), Row.IMAGE_TYPE_SMALL)
                     .setOnClickListener {
                         FleetRepository.setThisCarColor(hex)
                         screenManager.pop()
