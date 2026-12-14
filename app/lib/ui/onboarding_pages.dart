@@ -17,8 +17,8 @@ class _NamePageState extends State<NamePage> {
   @override
   Widget build(BuildContext context) {
     return _OnboardingScaffold(
-      title: "What's your name?",
-      subtitle: 'This is how you show up to people in your convoys.',
+      title: "What should we call you?",
+      subtitle: 'Your convoys will see this name.',
       children: [
         TextField(
           controller: _name,
@@ -52,12 +52,12 @@ class FirstCirclePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _OnboardingScaffold(
-      title: 'Set up your convoy',
-      subtitle: 'A convoy is the group that can see each other and share cars. Most people start with "Family".',
+      title: 'Start your convoy',
+      subtitle: 'Your people and your cars, together on one map.',
       children: [
         FilledButton.icon(
           icon: const Icon(Icons.group_add),
-          label: const Padding(padding: EdgeInsets.all(14), child: Text('Create a convoy')),
+          label: const Padding(padding: EdgeInsets.all(14), child: Text('Start a convoy')),
           onPressed: () => showCreateCircleDialog(context),
         ),
         const SizedBox(height: 12),
@@ -79,7 +79,7 @@ Future<void> showCreateCircleDialog(BuildContext context) async {
     final code = await AppState.instance.createCircle(name, sharing: share);
     if (context.mounted) await showInviteCode(context, name, code);
   } catch (e) {
-    if (context.mounted) _snack(context, 'Could not create the convoy.');
+    if (context.mounted) _snack(context, "Couldn't start the convoy. Try again.");
   }
 }
 
@@ -104,7 +104,7 @@ Future<void> showInviteCode(BuildContext context, String circleName, String code
     builder: (ctx) => AlertDialog(
       title: Text('Invite people to $circleName'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Have them install Convoy, sign in, and tap "I have an invite code".'),
+        const Text('They install Convoy and tap "I have an invite code".'),
         const SizedBox(height: 16),
         SelectableText(code, style: codeStyle(ctx)),
       ]),

@@ -75,8 +75,8 @@ class _ClaimCarPageState extends State<ClaimCarPage> {
                 const SizedBox(height: Space.s2),
                 Text(
                   _madeConvoy
-                      ? 'We started a convoy called Family for you. Invite people to it any time.'
-                      : 'To change who sees it, tap the car in your list.',
+                      ? 'We made a Family convoy for you. Invite people anytime.'
+                      : 'Tap the car anytime to choose who sees it.',
                   style: t.bodyLarge?.copyWith(color: c.inkMuted),
                   textAlign: TextAlign.center,
                 ),

@@ -82,6 +82,9 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                     FleetRepository.convoys.collect { maybeInvalidate() }
                 }
                 launch {
+                    FleetRepository.ownerId.collect { maybeInvalidate() }
+                }
+                launch {
                     // Keep "Parked · 5 min ago" honest.
                     while (isActive) {
                         delay(30_000)
@@ -96,7 +99,8 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun signature(): String {
         val now = System.currentTimeMillis()
-        return "${FleetRepository.selectedConvoy.value}:${FleetRepository.convoys.value}|" +
+        return "${FleetRepository.ownerId.value != null}:${LocationConsent.nextStep(carContext)}:" +
+            "${FleetRepository.selectedConvoy.value}:${FleetRepository.convoys.value}|" +
             vehicles.joinToString("|") { "${it.id}:${it.name}:${it.status(now, "")}" }
     }
 
@@ -126,9 +130,23 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
 
-        // Location off, or only while the app is open: offer to fix it (opens the explanation first).
+        // Not on an account yet: the one thing to do is add the car.
+        val onAccount = FleetRepository.ownerId.value != null
+        if (!onAccount) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.onboard_row_title))
+                    .addText(carContext.getString(R.string.onboard_row_text))
+                    .setImage(icon(R.drawable.ic_add, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext)) }
+                    .build()
+            )
+        }
+
+        // Location off, or only while the app is open: a quiet row, shown once the car is on an account.
         val consent = LocationConsent.nextStep(carContext)
-        if (consent != LocationConsent.Step.DONE) {
+        if (onAccount && consent != LocationConsent.Step.DONE) {
             val off = consent == LocationConsent.Step.FOREGROUND
             list.addItem(
                 Row.Builder()

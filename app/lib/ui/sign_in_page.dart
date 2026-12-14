@@ -53,7 +53,7 @@ class _SignInPageState extends State<SignInPage> {
                 const SizedBox(height: 8),
                 Text(
                   pendingCarCode.value != null
-                      ? 'Sign in with your phone number to add the car you scanned.'
+                      ? 'Sign in to add your car.'
                       : 'Your people and your cars, on one map.',
                   textAlign: TextAlign.center,
                   style: t.bodyLarge,

@@ -8,10 +8,10 @@
 
     <string name="add_vehicle">Add vehicle</string>
     <string name="add_title">Add this car</string>
-    <string name="add_scan_title">Scan with your phone camera</string>
-    <string name="add_scan_text">Sign in with your phone number to add this car</string>
-    <string name="add_manual_title">Or open %1$s/c</string>
-    <string name="add_manual_text">Enter code %1$s</string>
+    <string name="add_scan_title">Scan with your phone</string>
+    <string name="add_scan_text">Sign in with your number. That\'s it.</string>
+    <string name="add_manual_title">No camera? Go to %1$s/c</string>
+    <string name="add_manual_text">Code %1$s</string>
 
     <!-- + menu once the car is on an account. The car never decides; the phone does. -->
     <string name="menu_share_title">Choose who can see this car</string>
@@ -66,4 +66,12 @@
     <string name="perm_row_off_text">Off</string>
     <string name="perm_row_partial">Share when Convoy is closed</string>
     <string name="perm_row_partial_text">Only while Convoy is open</string>
+
+    <!-- First run. One promise, one action. -->
+    <string name="welcome_title">Welcome to Convoy</string>
+    <string name="welcome_message">Your family and your cars, live on one map.</string>
+    <string name="welcome_add">Add this car</string>
+    <string name="welcome_later">Later</string>
+    <string name="onboard_row_title">Add this car</string>
+    <string name="onboard_row_text">Takes 30 seconds with your phone</string>
 </resources>
