@@ -17,7 +17,8 @@ import com.marvelapps.convoy.data.FleetRepository
 import kotlinx.coroutines.launch
 
 /**
- * This car's settings (the gear, once the car is on an account): who can see it, and "Sold this car?".
+ * This car's settings (the gear, once the car is on an account): who can see it, display options, and
+ * a one-time "Remove car" at the bottom.
  */
 class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -63,7 +64,7 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.menu_transfer_title))
                     .addText(carContext.getString(R.string.menu_transfer_text))
-                    .setImage(icon(R.drawable.ic_car, CarColor.DEFAULT), Row.IMAGE_TYPE_ICON)
+                    .setImage(icon(R.drawable.ic_car, CarColor.RED), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(SoldCarScreen(carContext)) }
                     .build()

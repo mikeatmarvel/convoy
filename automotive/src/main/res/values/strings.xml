@@ -15,8 +15,8 @@
 
     <!-- + menu once the car is on an account. The car never decides; the phone does. -->
     <string name="menu_share_title">Who can see this car</string>
-    <string name="menu_transfer_title">Sold this car?</string>
-    <string name="menu_transfer_text">Remove it from every map</string>
+    <string name="menu_transfer_title">Remove car</string>
+    <string name="menu_transfer_text">Selling it? Takes it off every map</string>
     <string name="transfer_title">Move to a new owner</string>
     <string name="transfer_scan_text">New owner scans and confirms on their phone</string>
 
