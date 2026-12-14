@@ -61,7 +61,6 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
     private var code: String? = null
     private var qr: Bitmap? = null
     private var failed = false
-    private var failReason: String? = null
     private var claimSub: Subscription? = null
     private var expiryJob: Job? = null
     private var deletingCode: String? = null
@@ -97,7 +96,6 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w("AddVehicleScreen", "Pairing code failed", e)
-                failReason = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }.take(80)
                 failed = true
             }
             invalidate()
@@ -183,7 +181,7 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
             val msg = if (offline) {
                 carContext.getString(R.string.add_no_internet)
             } else {
-                carContext.getString(R.string.add_server_error, failReason ?: "unknown")
+                carContext.getString(R.string.add_server_error)
             }
             val builder = MessageTemplate.Builder(msg)
                 .setTitle(carContext.getString(mode.title))

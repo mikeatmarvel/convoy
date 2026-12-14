@@ -9,7 +9,7 @@
     <string name="add_vehicle">Add vehicle</string>
     <string name="add_title">Add this car</string>
     <string name="add_scan_title">Scan with your phone camera</string>
-    <string name="add_scan_text">Sign in with your phone number to add this car to your account</string>
+    <string name="add_scan_text">Sign in with your phone number to add this car</string>
     <string name="add_manual_title">Or open %1$s/c</string>
     <string name="add_manual_text">Enter code %1$s</string>
 
@@ -17,50 +17,49 @@
     <string name="menu_share_title">Choose who can see this car</string>
     <string name="menu_share_text">Pick convoys on your phone</string>
     <string name="menu_add_title">Add another car</string>
-    <string name="menu_add_text">Open Convoy on that car and tap +</string>
-    <string name="menu_transfer_title">Sold this car or changed hands?</string>
-    <string name="menu_transfer_text">The new owner scans a code to move it to their account</string>
+    <string name="menu_add_text">Open Convoy in that car and tap +</string>
+    <string name="menu_transfer_title">Sold this car?</string>
+    <string name="menu_transfer_text">New owner scans a code to take it over</string>
 
     <string name="share_title">Choose who can see this car</string>
-    <string name="share_scan_text">Then check the convoys that should see this car. Nothing changes until you save on your phone.</string>
+    <string name="share_scan_text">Pick convoys on your phone, then save</string>
     <string name="share_success">Finish on your phone</string>
     <string name="transfer_title">Move to a new owner</string>
-    <string name="transfer_scan_text">The new owner scans this and confirms on their phone. You\'ll get a notice when it moves.</string>
-    <string name="transfer_success">Car moved to the new account</string>
+    <string name="transfer_scan_text">New owner scans and confirms on their phone</string>
+    <string name="transfer_success">Car moved to new owner</string>
 
     <!-- "Showing:" switcher: which convoy the map shows. Viewing only. -->
     <string name="showing">Showing: %1$s</string>
     <string name="all_convoys">All convoys</string>
-    <string name="showing_counts">%1$d people · %2$d cars · tap to switch</string>
+    <string name="showing_counts">%1$d people · %2$d cars</string>
     <string name="pick_convoy_title">Show on this car</string>
     <string name="add_new_code">New code</string>
-    <string name="add_success">Car added to your account</string>
-    <string name="add_no_internet">Convoy has no internet in this car. Turn on your phone\'s hotspot and connect the car to it, or check that your connected-vehicle plan includes apps from Google Play. Convoy retries on its own once the car is online.</string>
+    <string name="add_success">Car added</string>
+    <string name="add_no_internet">No internet. Connect the car to your phone\'s hotspot.</string>
     <string name="connect_hotspot">Connect to hotspot</string>
-    <string name="wifi_settings_unavailable">Open the car\'s Settings, then Wi-Fi, and join your phone\'s hotspot.</string>
-    <string name="add_server_error">Couldn\'t reach Convoy. %1$s</string>
-    <string name="add_offline">Couldn\'t create a code. Check the car\'s internet connection.</string>
-    <string name="retry">Retry</string>
+    <string name="wifi_settings_unavailable">Go to Settings › Wi-Fi and join your hotspot</string>
+    <string name="add_server_error">Can\'t reach Convoy. Try again.</string>
+    <string name="retry">Try again</string>
 
-    <string name="empty_fleet">Tap + to add this car to your account</string>
+    <string name="empty_fleet">Tap + to add this car</string>
     <string name="waiting_gps">Waiting for GPS…</string>
     <string name="this_car">This car</string>
 
     <string name="notif_channel">Location sharing</string>
-    <string name="notif_text">Sharing this car\'s location with your convoys</string>
+    <string name="notif_text">Sharing this car\'s location</string>
 
     <!-- Location permission, explained before Android's dialog. Allow works only while parked. -->
     <string name="perm_title">Share this car\'s location</string>
-    <string name="perm_message">Convoy shows where this car is parked or driving to the convoys you choose on your phone. Nobody sees it until you add the car to your account.</string>
+    <string name="perm_message">Your convoys see where this car is. No one sees it until you add the car.</string>
     <string name="perm_allow">Allow</string>
     <string name="perm_not_now">Not now</string>
-    <string name="perm_bg_title">Keep sharing when Convoy is closed</string>
-    <string name="perm_bg_message">Choose Allow all the time so your convoys still see this car after it restarts, without opening Convoy first.</string>
+    <string name="perm_bg_title">Share all the time</string>
+    <string name="perm_bg_message">Choose Allow all the time so convoys see this car without opening Convoy.</string>
     <string name="perm_bg_allow">Continue</string>
-    <string name="perm_done">Convoy will share this car\'s location</string>
-    <string name="perm_denied">Location is off. Turn it on from the Convoy list any time.</string>
+    <string name="perm_done">Location sharing on</string>
+    <string name="perm_denied">Location off. Turn it on from the list anytime.</string>
     <string name="perm_row_off">Share this car\'s location</string>
-    <string name="perm_row_off_text">Location is off · tap to turn on (when parked)</string>
+    <string name="perm_row_off_text">Off · tap when parked</string>
     <string name="perm_row_partial">Share all the time</string>
-    <string name="perm_row_partial_text">Only while Convoy is open · tap to change (when parked)</string>
+    <string name="perm_row_partial_text">Only while open · tap when parked</string>
 </resources>
