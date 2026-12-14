@@ -79,4 +79,9 @@
     <string name="viewers_on">Can see this car</string>
     <string name="viewers_no_convoys">You\'re not in any convoys yet. Start one on your phone.</string>
     <string name="loading">Loading…</string>
+    <string name="list_show">Show list</string>
+    <string name="pref_status_first">Status first</string>
+    <string name="pref_status_first_text">\"Parked · 5 min ago\" above the name</string>
+    <string name="pref_hide_list">Hide list</string>
+    <string name="pref_hide_list_text">More room for the map</string>
 </resources>

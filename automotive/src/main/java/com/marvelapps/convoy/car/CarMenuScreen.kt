@@ -9,6 +9,7 @@ import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.car.app.model.Toggle
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import com.marvelapps.convoy.R
@@ -34,6 +35,28 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(CarViewersScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.pref_status_first))
+                    .addText(carContext.getString(R.string.pref_status_first_text))
+                    .setToggle(
+                        Toggle.Builder { on -> DisplayPrefs.setStatusFirst(carContext, on) }
+                            .setChecked(DisplayPrefs.statusFirst(carContext))
+                            .build()
+                    )
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.pref_hide_list))
+                    .addText(carContext.getString(R.string.pref_hide_list_text))
+                    .setToggle(
+                        Toggle.Builder { on -> DisplayPrefs.setListHidden(carContext, on) }
+                            .setChecked(DisplayPrefs.listHidden(carContext))
+                            .build()
+                    )
                     .build()
             )
             .addItem(

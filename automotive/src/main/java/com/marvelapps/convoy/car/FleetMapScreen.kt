@@ -97,6 +97,12 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
     fun onDayNightChanged() = renderer.onDayNightChanged()
 
+    init {
+        lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) = invalidate() // settings may have changed
+        })
+    }
+
     private fun signature(): String {
         val now = System.currentTimeMillis()
         return "${FleetRepository.ownerId.value != null}:${LocationConsent.nextStep(carContext)}:" +
@@ -127,12 +133,27 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val now = System.currentTimeMillis()
         val waiting = carContext.getString(R.string.waiting_gps)
+        val hidden = DisplayPrefs.listHidden(carContext)
+        val statusFirst = DisplayPrefs.statusFirst(carContext)
 
         val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.empty_fleet))
 
+        // List hidden: one row to bring it back, so the map gets the screen.
+        if (hidden) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.list_show))
+                    .addText(carContext.getString(R.string.showing_counts,
+                        vehicles.count { it.isPerson && !it.isOwnerPhone }, vehicles.count { !it.isPerson }))
+                    .setImage(icon(R.drawable.ic_list, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setOnClickListener { DisplayPrefs.setListHidden(carContext, false); invalidate() }
+                    .build()
+            )
+        }
+
         // Not on an account yet: the one thing to do is add the car.
         val onAccount = FleetRepository.ownerId.value != null
-        if (!onAccount) {
+        if (!hidden && !onAccount) {
             list.addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.onboard_row_title))
@@ -146,7 +167,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         // Location off, or only while the app is open: a quiet row, shown once the car is on an account.
         val consent = LocationConsent.nextStep(carContext)
-        if (onAccount && consent != LocationConsent.Step.DONE) {
+        if (!hidden && onAccount && consent != LocationConsent.Step.DONE) {
             val off = consent == LocationConsent.Step.FOREGROUND
             list.addItem(
                 Row.Builder()
@@ -161,7 +182,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         // Which convoy the map is showing. Tapping it switches the view, never who can see this car.
         val convoys = FleetRepository.convoys.value
-        if (convoys.isNotEmpty()) {
+        if (!hidden && convoys.isNotEmpty()) {
             val selected = FleetRepository.selectedConvoy.value
             val label = selected?.let { convoys[it] } ?: carContext.getString(R.string.all_convoys)
             val people = vehicles.count { it.isPerson && !it.isOwnerPhone }
@@ -176,7 +197,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
         }
-        vehicles.forEach { v ->
+        if (!hidden) vehicles.forEach { v ->
             val title = when {
                 v.isThisCar -> "${v.name} (${carContext.getString(R.string.this_car)})"
                 v.isOwnerPhone -> "${v.name} (you)"
@@ -192,8 +213,9 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             val tint = CarColor.createCustom(pin, pin)
             list.addItem(
                 Row.Builder()
-                    .setTitle(title)
-                    .addText(v.status(now, waiting))
+                    // Either "Family SUV / Parked · 5 min ago" or, with "Status first" on, the reverse.
+                    .setTitle(if (statusFirst) v.status(now, waiting) else title)
+                    .addText(if (statusFirst) title else v.status(now, waiting))
                     .setImage(icon(if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, tint), Row.IMAGE_TYPE_ICON)
                     .setOnClickListener { renderer.focus(v.id) }
                     .build()
@@ -208,6 +230,13 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
         // The one primary action: + (add this car) or ⚙ (this car's settings)
         val actionStrip = ActionStrip.Builder()
+            .addAction(
+                // Fold the list away for the whole map, or bring it back.
+                Action.Builder()
+                    .setIcon(icon(if (hidden) R.drawable.ic_list else R.drawable.ic_map_full))
+                    .setOnClickListener { DisplayPrefs.setListHidden(carContext, !hidden); invalidate() }
+                    .build()
+            )
             .addAction(
                 Action.Builder()
                     // Not added yet: + adds this car. Added: a gear for this car's settings.
