@@ -35,6 +35,8 @@
     <string name="pick_convoy_title">Show on this car</string>
     <string name="add_new_code">New code</string>
     <string name="add_success">Car added to your account</string>
+    <string name="add_no_internet">Convoy has no internet in this car. Connect the car to Wi-Fi or a phone hotspot, or check that your connected-vehicle plan includes apps from Google Play.</string>
+    <string name="add_server_error">Couldn\'t reach Convoy. %1$s</string>
     <string name="add_offline">Couldn\'t create a code. Check the car\'s internet connection.</string>
     <string name="retry">Retry</string>
 

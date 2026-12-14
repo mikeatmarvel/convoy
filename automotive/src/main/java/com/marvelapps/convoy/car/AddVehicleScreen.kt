@@ -2,6 +2,9 @@ package com.marvelapps.convoy.car
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Log
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -54,6 +57,7 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
     private var code: String? = null
     private var qr: Bitmap? = null
     private var failed = false
+    private var failReason: String? = null
     private var claimSub: Subscription? = null
     private var expiryJob: Job? = null
     private var deletingCode: String? = null
@@ -83,6 +87,9 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
                     newCode()
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w("AddVehicleScreen", "Pairing code failed", e)
+                failReason = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }.take(80)
                 failed = true
             }
             invalidate()
@@ -115,9 +122,22 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
         qr = null
     }
 
+    /** True when Android says this app has a working (validated) internet connection. */
+    private fun hasInternet(): Boolean {
+        val cm = carContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     override fun onGetTemplate(): Template {
         if (failed) {
-            return MessageTemplate.Builder(carContext.getString(R.string.add_offline))
+            val msg = if (!hasInternet()) {
+                carContext.getString(R.string.add_no_internet)
+            } else {
+                carContext.getString(R.string.add_server_error, failReason ?: "unknown")
+            }
+            return MessageTemplate.Builder(msg)
                 .setTitle(carContext.getString(mode.title))
                 .setHeaderAction(Action.BACK)
                 .addAction(Action.Builder().setTitle(carContext.getString(R.string.retry)).setOnClickListener { newCode() }.build())
