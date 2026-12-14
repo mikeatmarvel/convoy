@@ -84,7 +84,14 @@ async function recomputeUser(uid) {
       if (m === uid) { selfSharing = selfSharing || !!info.sharing; selfName = info.name; continue; }
       if (info.sharing && !(await hiddenBy(m))) add(m, { t: "p", name: info.name || "Member" }, c);
     }
-    for (const car of Object.keys(cars || {})) add(car, { t: "c" }, c);
+    for (const car of Object.keys(cars || {})) {
+      if (!vis[car]) {
+        // "Angelo's Nissan Rogue": the owner's first name, so people know whose car it is.
+        const owner = await val(`cars/${car}/owner`);
+        const ownerName = owner && owner !== uid ? await val(`users/${owner}/name`) : null;
+        add(car, ownerName ? { t: "c", ownerName: String(ownerName).split(" ")[0] } : { t: "c" }, c);
+      } else add(car, vis[car], c);
+    }
   }
   // The viewer's own phone is included so their cars can show it. Phones skip their own entry.
   if (selfSharing) vis[uid] = { t: "p", name: selfName || "Me", self: true };
@@ -297,6 +304,7 @@ exports.claimCar = onCall(async (req) => {
   if (moved) {
     updates[`owners/${prevOwner}/cars/${carId}`] = null;
     await unshareCarEverywhere(carId, updates); // a sold car leaves the old owner's convoys
+    await clearCarHides(carId, updates);
   }
   updates[`cars/${carId}/owner`] = uid;
   updates[`cars/${carId}/name`] = finalName;
@@ -438,27 +446,67 @@ exports.answerCarShare = onCall(async (req) => {
 });
 
 // Hide (or show again) my location from one person, across every convoy we share.
+// Hide (or show again) my location from one person or one car, across every convoy we share.
 exports.setHiddenFrom = onCall(async (req) => {
   const uid = requirePhoneUser(req);
-  const viewer = String((req.data && req.data.uid) || "");
-  if (!viewer || viewer === uid) throw new HttpsError("invalid-argument", "Pick someone else.");
-  if (!(await sharedConvoys(uid, viewer)).length) throw new HttpsError("permission-denied", "You're not in a convoy together.");
-  await db.ref(`hiddenFrom/${uid}/${viewer}`).set(req.data.hidden ? true : null);
-  await recomputeUser(viewer);
+  const target = String((req.data && req.data.uid) || "");
+  const hidden = !!(req.data && req.data.hidden);
+  if (!target || target === uid) throw new HttpsError("invalid-argument", "Pick someone else.");
+  const carOwner = await val(`cars/${target}/owner`);
+  if (carOwner) {
+    if (carOwner === uid) throw new HttpsError("invalid-argument", "That's your own car.");
+    if (!(await val(`visibleTo/${uid}/${target}`))) throw new HttpsError("permission-denied", "That car isn't in your convoys.");
+    await db.ref().update({
+      [`hiddenFrom/${uid}/${target}`]: hidden ? true : null,
+      [`hiddenFromCar/${target}/${uid}`]: hidden ? true : null, // the car reads this to drop you
+    });
+    return { ok: true };
+  }
+  if (!(await sharedConvoys(uid, target)).length) throw new HttpsError("permission-denied", "You're not in a convoy together.");
+  await db.ref(`hiddenFrom/${uid}/${target}`).set(hidden ? true : null);
+  await recomputeUser(target);
   return { ok: true };
+});
+
+/** A car that changes hands starts clean: nobody's old "hide from this car" carries over. */
+async function clearCarHides(carId, updates) {
+  for (const who of Object.keys((await val(`hiddenFromCar/${carId}`)) || {})) updates[`hiddenFrom/${who}/${carId}`] = null;
+  updates[`hiddenFromCar/${carId}`] = null;
+}
+
+/** Take a car off its owner's account and off every map it was on. */
+async function detachCar(carId, owner, updates) {
+  updates[`owners/${owner}/cars/${carId}`] = null;
+  updates[`cars/${carId}/owner`] = null;
+  updates[`cars/${carId}/addedAt`] = null;
+  updates[`locations/${carId}`] = null;
+  await unshareCarEverywhere(carId, updates);
+  await clearCarHides(carId, updates);
+}
+
+// "Sold this car?" on the car itself: it leaves the owner's account and every phone and car that saw
+// it, with no code. The new owner adds it like any car.
+exports.onReleaseCar = onValueWritten("/releaseCar/{carId}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const carId = event.params.carId;
+  const owner = await val(`cars/${carId}/owner`);
+  const updates = { [`releaseCar/${carId}`]: null };
+  let name = null;
+  if (owner) {
+    name = (await val(`cars/${carId}/name`)) || "Your car";
+    await detachCar(carId, owner, updates);
+    for (const id of Object.keys((await val(`carRequests/${owner}`)) || {})) if (id.startsWith(`${carId}_`)) updates[`carRequests/${owner}/${id}`] = null;
+  }
+  await db.ref().update(updates);
+  if (owner) await pushTo(owner, "Convoy", `${name} was removed from your account from the car.`);
 });
 
 exports.removeCar = onCall(async (req) => {
   const uid = requirePhoneUser(req);
   const carId = String((req.data && req.data.carId) || "");
   if ((await val(`cars/${carId}/owner`)) !== uid) throw new HttpsError("permission-denied", "That car isn't on your account.");
-  const updates = {
-    [`owners/${uid}/cars/${carId}`]: null,
-    [`cars/${carId}/owner`]: null,
-    [`cars/${carId}/addedAt`]: null,
-    [`locations/${carId}`]: null,
-  };
-  await unshareCarEverywhere(carId, updates);
+  const updates = {};
+  await detachCar(carId, uid, updates);
   for (const id of Object.keys((await val(`carRequests/${uid}`)) || {})) if (id.startsWith(`${carId}_`)) updates[`carRequests/${uid}/${id}`] = null;
   await db.ref().update(updates);
   return { ok: true };

@@ -101,6 +101,7 @@ object FleetRepository {
             _thisCarId.value = id
             // Lets the server recognize this car if it's added again under a new sign-in.
             com.marvelapps.convoy.ConvoyApp.deviceKey?.let { db.getReference("cars/$id/device").setValue(it) }
+            watchHidden(id)
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
                 onOwnerChanged(snap.getValue(String::class.java))
@@ -151,14 +152,38 @@ object FleetRepository {
                         people[id] = c.child("name").getValue(String::class.java) ?: "Member"
                         if (c.child("self").getValue(Boolean::class.java) == true) ownerPhones += id
                     }
-                    "c" -> cars += id
+                    "c" -> {
+                        cars += id
+                        val ownerName = c.child("ownerName").getValue(String::class.java)
+                        updateVehicle(id) { it.copy(ownerName = ownerName) }
+                    }
                 }
             }
             circleCarIds = cars
             _membership.value = inConvoys
             refreshCars()
+            lastPeople = people
+            lastOwnerPhones = ownerPhones
             syncPeople(people, ownerPhones)
         }
+    }
+
+    // People who chose not to share their location with this car. Read by the car itself only.
+    private var lastPeople: Map<String, String> = emptyMap()
+    private var lastOwnerPhones: Set<String> = emptySet()
+    private var hiddenFromThisCar: Set<String> = emptySet()
+
+    private fun watchHidden(self: String) {
+        db.getReference("hiddenFromCar/$self").listen { snap ->
+            hiddenFromThisCar = snap.children.mapNotNull { it.key }.toSet()
+            syncPeople(lastPeople, lastOwnerPhones)
+        }
+    }
+
+    /** "Sold this car?": the server takes it off the owner's account and every map. */
+    fun releaseThisCar() {
+        val self = _thisCarId.value ?: return
+        db.getReference("releaseCar/$self").setValue(ServerValue.TIMESTAMP)
     }
 
     private fun refreshCars() {
@@ -174,7 +199,8 @@ object FleetRepository {
         (ids - carSubs.keys).forEach { watchCar(it) }
     }
 
-    private fun syncPeople(people: Map<String, String>, ownerPhones: Set<String>) {
+    private fun syncPeople(allPeople: Map<String, String>, ownerPhones: Set<String>) {
+        val people = allPeople - hiddenFromThisCar
         (personSubs.keys - people.keys).forEach { gone ->
             personSubs.remove(gone)?.remove()
             _vehicles.update { it - gone }

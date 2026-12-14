@@ -227,7 +227,7 @@ class _WebFleetMapState extends State<WebFleetMap> implements FleetMapHandle {
             'geometry': {'type': 'Point', 'coordinates': [p.lng, p.lat]},
             'properties': {
               'id': p.id,
-              'name': p.name,
+              'name': p.label,
               'initial': p.name.isEmpty ? '?' : p.name.characters.first.toUpperCase(),
               'kind': p.kind == PinKind.car ? 'car' : 'person',
               'me': p.isMe,

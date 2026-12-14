@@ -180,7 +180,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             val title = when {
                 v.isThisCar -> "${v.name} (${carContext.getString(R.string.this_car)})"
                 v.isOwnerPhone -> "${v.name} (you)"
-                else -> v.name
+                else -> v.label
             }
             // Design system pin colours (same in both themes)
             val pin = when {
@@ -206,11 +206,12 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             .setSingleList(list.build())
             .build()
 
-        // The one primary action: +
+        // The one primary action: + (add this car) or ⚙ (this car's settings)
         val actionStrip = ActionStrip.Builder()
             .addAction(
                 Action.Builder()
-                    .setIcon(icon(R.drawable.ic_add))
+                    // Not added yet: + adds this car. Added: a gear for this car's settings.
+                    .setIcon(icon(if (FleetRepository.ownerId.value == null) R.drawable.ic_add else R.drawable.ic_settings))
                     .setOnClickListener {
                         // Not on an account yet: straight to the QR. Otherwise: share / add another / sold.
                         screenManager.push(

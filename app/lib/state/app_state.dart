@@ -29,6 +29,8 @@ class AppState extends ChangeNotifier {
   final Set<String> myCarIds = {};
   /// People I've hidden my location from (across every convoy).
   final Set<String> hiddenFrom = {};
+  /// Cars I've removed from my own list and map. Only changes what I see.
+  final Set<String> mutedCars = {};
 
   /// People asking me to share one of my cars with a convoy.
   List<CarShareRequest> carRequests = [];
@@ -98,6 +100,13 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }, onError: (_) {}));
 
+    _rootSubs.add(_db.ref('prefs/$uid/mutedCars').onValue.listen((e) {
+      mutedCars
+        ..clear()
+        ..addAll(((e.snapshot.value as Map?) ?? {}).keys.cast<String>());
+      _syncPins();
+    }, onError: (_) {}));
+
     _rootSubs.add(_db.ref('carRequests/$uid').onValue.listen((e) {
       final v = (e.snapshot.value as Map?) ?? {};
       carRequests = v.entries.map((r) => CarShareRequest.fromMap(r.key as String, r.value as Map)).toList()
@@ -128,6 +137,8 @@ class AppState extends ChangeNotifier {
     circles.clear();
     pins.clear();
     myCarIds.clear();
+    mutedCars.clear();
+    hiddenFrom.clear();
     carRequests = [];
     uid = null;
     myName = null;
@@ -172,7 +183,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _syncPins() {
-    final wanted = {..._visibleIds, ...myCarIds};
+    final wanted = {..._visibleIds.difference(mutedCars), ...myCarIds};
     for (final gone in _pinSubs.keys.toSet().difference(wanted)) {
       _pinSubs.remove(gone)?.forEach((s) => s.cancel());
       pins.remove(gone);
@@ -181,10 +192,12 @@ class AppState extends ChangeNotifier {
       final isCar = myCarIds.contains(id) || _visibleMeta[id]?['t'] == 'c';
       final existing = pins[id];
       if (existing != null && !isCar) existing.name = (_visibleMeta[id]?['name'] as String?) ?? existing.name;
+      if (existing != null && isCar) existing.ownerName = _visibleMeta[id]?['ownerName'] as String?;
       if (_pinSubs.containsKey(id)) continue;
 
       if (isCar) {
-        final pin = pins[id] = Pin(id: id, kind: PinKind.car, name: 'Car', isMine: myCarIds.contains(id));
+        final pin = pins[id] = Pin(id: id, kind: PinKind.car, name: 'Car', isMine: myCarIds.contains(id),
+            ownerName: _visibleMeta[id]?['ownerName'] as String?);
         _pinSubs[id] = [
           _db.ref('cars/$id/name').onValue.listen((e) {
             pin.name = (e.snapshot.value as String?) ?? pin.name;
@@ -266,6 +279,16 @@ class AppState extends ChangeNotifier {
       rethrow;
     }
   }
+
+  /// Remove someone else's car from my list and map, or bring it back.
+  Future<void> setCarMuted(String carId, bool muted) =>
+      _db.ref('prefs/$uid/mutedCars/$carId').set(muted ? true : null);
+
+  /// Names of muted cars I could bring back (they're still in my convoys).
+  List<MapEntry<String, String>> get mutedCarChoices => [
+        for (final id in mutedCars)
+          if (_visibleIds.contains(id)) MapEntry(id, (_visibleMeta[id]?['ownerName'] as String?) != null ? "${_visibleMeta[id]!['ownerName']}'s car" : 'A car'),
+      ];
 
   Future<void> setNotify(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/notify').set(on);

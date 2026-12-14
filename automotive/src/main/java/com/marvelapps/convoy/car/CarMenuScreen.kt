@@ -13,8 +13,8 @@ import androidx.core.graphics.drawable.IconCompat
 import com.marvelapps.convoy.R
 
 /**
- * What + offers once this car is on an account. Who sees the car is chosen on the phone (no code);
- * the only thing that needs a code here is handing the car to a new owner.
+ * This car's settings (the gear, once the car is on an account). Who sees the car is chosen on the
+ * phone; "Sold this car?" takes it off every map right away.
  */
 class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -35,13 +35,13 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     .addText(carContext.getString(R.string.menu_transfer_text))
                     .setImage(icon(R.drawable.ic_car, CarColor.DEFAULT), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext, AddVehicleScreen.Mode.TRANSFER)) }
+                    .setOnClickListener { screenManager.push(SoldCarScreen(carContext)) }
                     .build()
             )
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(carContext.getString(R.string.app_name))
+            .setTitle(carContext.getString(R.string.settings_title))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()

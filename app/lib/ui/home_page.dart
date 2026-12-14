@@ -281,7 +281,7 @@ class _PeopleSheet extends StatelessWidget {
               onTap: () => showPersonSheet(context, uid: m.uid, name: m.name),
             ));
     }
-    final cars = pins.where((p) => p.kind == PinKind.car).toList()..sort((a, b) => a.name.compareTo(b.name));
+    final cars = pins.where((p) => p.kind == PinKind.car).toList()..sort((a, b) => a.label.compareTo(b.label));
 
     return Material(
       elevation: 8,
@@ -307,10 +307,20 @@ class _PeopleSheet extends StatelessWidget {
           for (final car in cars)
             ListTile(
               leading: _Avatar(icon: Icons.directions_car, color: car.isMoving(now) ? PinColors.carMoving : PinColors.carParked),
-              title: Text(car.name),
+              title: Text(car.label),
               subtitle: Text(_carStatus(car, now)),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (state.hiddenFrom.contains(car.id)) _hiddenIcon(context, car.id)!,
+                const Icon(Icons.chevron_right),
+              ]),
               onTap: () => showCarSheet(context, car: car, onShowOnMap: () => onTapPin(car.id)),
+            ),
+          if (state.mutedCarChoices.isNotEmpty)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: Text('${state.mutedCarChoices.length} removed from your list'),
+              onTap: () => showHiddenCarsSheet(context),
             ),
           if (cars.isEmpty)
             const ListTile(

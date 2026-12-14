@@ -17,7 +17,7 @@
     <string name="menu_share_title">Who can see this car</string>
     <string name="menu_share_text">On your phone, tap this car</string>
     <string name="menu_transfer_title">Sold this car?</string>
-    <string name="menu_transfer_text">New owner scans a code to take it over</string>
+    <string name="menu_transfer_text">Remove it from every map</string>
     <string name="transfer_title">Move to a new owner</string>
     <string name="transfer_scan_text">New owner scans and confirms on their phone</string>
 
@@ -69,4 +69,10 @@
     <string name="onboard_row_text">Takes 30 seconds with your phone</string>
     <string name="claim_already">Already on your account</string>
     <string name="claim_moved">Car moved to new owner</string>
+    <string name="settings_title">This car</string>
+    <string name="sold_title">Remove this car?</string>
+    <string name="sold_message">It disappears from your account and from every phone and car you share with. A new owner can add it with +.</string>
+    <string name="sold_remove">Remove</string>
+    <string name="sold_cancel">Cancel</string>
+    <string name="sold_done">Car removed</string>
 </resources>

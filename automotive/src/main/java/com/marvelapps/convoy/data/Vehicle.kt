@@ -18,7 +18,11 @@ data class Vehicle(
     /** The car owner's own phone (shown as "you", in pin-me purple). */
     val isOwnerPhone: Boolean = false,
     val battery: Int? = null,
+    /** First name of the owner, for other people's cars: "Angelo's Nissan Rogue". */
+    val ownerName: String? = null,
 ) {
+    val label: String get() = if (!isPerson && ownerName != null) "$ownerName's $name" else name
+
     val hasFix: Boolean get() = lat != null && lng != null
 
     fun isMoving(now: Long = System.currentTimeMillis()): Boolean =

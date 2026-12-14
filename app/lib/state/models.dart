@@ -24,6 +24,7 @@ class Pin {
     this.ts = 0,
     this.isMe = false,
     this.isMine = false,
+    this.ownerName,
   });
 
   final String id;
@@ -38,6 +39,10 @@ class Pin {
   int ts; // ms since epoch
   final bool isMe;
   final bool isMine; // my own car
+  String? ownerName; // first name of another person's car's owner
+
+  /// "Angelo's Nissan Rogue" for someone else's car; just the name for yours and for people.
+  String get label => kind == PinKind.car && !isMine && ownerName != null ? "$ownerName's $name" : name;
 
   bool get hasFix => lat != null && lng != null;
 

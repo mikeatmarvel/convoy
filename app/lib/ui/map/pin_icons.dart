@@ -24,7 +24,7 @@ class PinIcons {
           ? PinColors.person
           : (p.isMoving(now) ? PinColors.carMoving : PinColors.carParked);
 
-  String keyFor(Pin p, int now, bool dark) => '${p.name}|${colorFor(p, now).toARGB32()}|$dark';
+  String keyFor(Pin p, int now, bool dark) => '${p.label}|${colorFor(p, now).toARGB32()}|$dark';
 
   Uint8List? pin(Pin p, int now, bool dark) => _cache[keyFor(p, now, dark)];
 
@@ -37,7 +37,7 @@ class PinIcons {
       final color = colorFor(p, now);
       _cache[key] = await _drawPin(
         initial: p.name.isEmpty ? '?' : p.name.characters.first.toUpperCase(),
-        label: p.name,
+        label: p.label,
         color: color,
         dark: dark,
       );
