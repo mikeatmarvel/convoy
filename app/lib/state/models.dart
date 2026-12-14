@@ -128,7 +128,7 @@ String timeAgo(int ts, [int? now]) {
 
 String speedText(double mps) => '${(mps * 2.23694).round()} mph';
 
-/// "Sarah asked you to share Blazer with Hockey carpool."
+/// "Sarah asked you to share Sedan with Hockey carpool."
 class CarShareRequest {
   CarShareRequest({required this.id, required this.carName, required this.convoyName, required this.fromName, required this.at});
   final String id;

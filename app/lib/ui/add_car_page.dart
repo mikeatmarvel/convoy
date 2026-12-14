@@ -91,7 +91,7 @@ class _AddCarPageState extends State<AddCarPage> {
             controller: _name,
             maxLength: 40,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Name (optional)', hintText: "e.g. Mike's Blazer", border: OutlineInputBorder()),
+            decoration: const InputDecoration(labelText: 'Name (optional)', hintText: "e.g. Mike's truck", border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),
           FilledButton(

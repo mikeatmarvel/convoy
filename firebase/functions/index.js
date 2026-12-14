@@ -367,7 +367,7 @@ exports.setCarConvoys = onCall(async (req) => {
   return { ok: true };
 });
 
-// "Ask Sarah to share Blazer with Hockey carpool." Only between people who already share a convoy.
+// "Ask Sarah to share Sedan with Hockey carpool." Only between people who already share a convoy.
 exports.requestCarShare = onCall(async (req) => {
   const uid = requirePhoneUser(req);
   const carId = String((req.data && req.data.carId) || "");
@@ -432,7 +432,7 @@ exports.expireClaims = onSchedule("every 60 minutes", async () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Places: "Mom arrived at Home", "Blazer left School"
+// Places: "Mom arrived at Home", "Sedan left School"
 
 const EXIT_HYSTERESIS_M = 50;
 

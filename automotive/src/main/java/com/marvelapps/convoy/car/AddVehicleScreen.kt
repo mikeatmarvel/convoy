@@ -233,7 +233,7 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
             .build()
     }
 
-    /** "2025 Chevrolet Equinox EV" from the vehicle's own properties; the owner can rename on the phone. */
+    /** "2025 Make Model" from the vehicle's own properties; the owner can rename on the phone. */
     private suspend fun fetchCarName(): String = withTimeoutOrNull(3_000) {
         suspendCancellableCoroutine { cont ->
             try {

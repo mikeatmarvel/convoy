@@ -62,17 +62,17 @@ def lead_pin(kind, initial="", scale=1.0):
 
 CAR_ROWS = lambda s=1.0: "".join([
     car_row(f'<div style="flex:none;width:{44*s}px;display:flex;justify-content:center">{svg_icon("people", int(34*s))}</div>',
-            "Showing: Family", "3 people · 2 cars · tap to switch", chevron=True, scale=s),
-    car_row(lead_pin("parked", scale=s), "Equinox EV", "This car · Parked at Home", scale=s),
-    car_row(lead_pin("moving", scale=s), "Blazer", "Sarah driving · 34 mph", scale=s),
+            "Showing: Family", "3 people · 2 cars", chevron=True, scale=s),
+    car_row(lead_pin("parked", scale=s), "Family SUV", "This car · Parked at Home", scale=s),
+    car_row(lead_pin("moving", scale=s), "Sedan", "Sarah driving · 34 mph", scale=s),
     car_row(lead_pin("me", "M", scale=s), "Michael (you)", "At Home · 82% battery", scale=s),
-    car_row(lead_pin("person", "S", scale=s), "Sarah", "Driving Blazer · 64% battery", scale=s),
+    car_row(lead_pin("person", "S", scale=s), "Sarah", "Driving Sedan · 64% battery", scale=s),
     car_row(lead_pin("person", "A", scale=s), "Ava", "At School · 91% battery", scale=s),
 ])
 
 CAR_PINS = """[
-  {x:700,y:560,kind:'parked',label:'Equinox EV',labelSize:15,size:46},
-  {x:575,y:300,kind:'moving',label:'Blazer · Sarah',labelSize:15,size:46},
+  {x:700,y:560,kind:'parked',label:'Family SUV',labelSize:15,size:46},
+  {x:575,y:300,kind:'moving',label:'Sedan · Sarah',labelSize:15,size:46},
   {x:640,y:640,kind:'me',initial:'M',size:42},
   {x:870,y:470,kind:'person',initial:'A',label:'Ava',labelSize:15,size:42}]"""
 CAR_PLACES = "[{x:700,y:590,r:95,name:'',size:15},{x:870,y:470,r:52,name:'',size:15}]"
@@ -120,7 +120,7 @@ def car_menu(w, h):
         {lead}<div style="flex:1"><div style="font:500 26px/1.25 var(--car);color:{CAR_INK}">{t}</div><div style="font:400 20px/1.35 var(--car);color:{CAR_MUTED};margin-top:4px">{sub}</div></div>
         {svg_icon('chev', 32) if ch else ''}</div>""" for lead, t, sub, ch in rows)
     return f"""<div style="width:{w}px;height:{h}px;background:{CAR_BG};padding:12px 28px">
-      {car_header('Equinox EV', back=True)}<div style="font:400 20px/1.3 var(--car);color:{CAR_MUTED};padding:0 20px 18px 92px">On Michael's account · in Family</div>
+      {car_header('Family SUV', back=True)}<div style="font:400 20px/1.3 var(--car);color:{CAR_MUTED};padding:0 20px 18px 92px">On Michael's account · in Family</div>
       <div style="display:flex;flex-direction:column;gap:12px">{items}</div></div>"""
 
 
@@ -147,8 +147,8 @@ def car_qr(w, h):
     portrait = h > w
     qr = f'<div style="background:#fff;border-radius:24px;padding:24px;flex:none">{qr_svg(300 if not portrait else 380)}</div>'
     text = f"""<div style="display:flex;flex-direction:column;gap:26px;{'' if portrait else 'max-width:470px'}">
-        <div><div style="font:500 28px/1.25 var(--car);color:{CAR_INK}">Scan with your phone camera</div><div style="font:400 21px/1.4 var(--car);color:{CAR_MUTED};margin-top:8px">Then check the convoys that should see Equinox EV. Nothing changes until you save on your phone.</div></div>
-        <div><div style="font:500 28px/1.25 var(--car);color:{CAR_INK}">Or open Convoy on your phone</div><div style="font:400 21px/1.4 var(--car);color:{CAR_MUTED};margin-top:8px">Tap Equinox EV, then Who can see this car</div></div>
+        <div><div style="font:500 28px/1.25 var(--car);color:{CAR_INK}">Scan with your phone camera</div><div style="font:400 21px/1.4 var(--car);color:{CAR_MUTED};margin-top:8px">Then check the convoys that should see Family SUV. Nothing changes until you save on your phone.</div></div>
+        <div><div style="font:500 28px/1.25 var(--car);color:{CAR_INK}">Or open Convoy on your phone</div><div style="font:400 21px/1.4 var(--car);color:{CAR_MUTED};margin-top:8px">Tap Family SUV, then Who can see this car</div></div>
         <div style="font:400 20px/1.3 var(--car);color:{CAR_MUTED}">Code K7PQ-4XRM · works for 10 minutes</div></div>"""
     layout = "flex-direction:column;align-items:center;justify-content:center;gap:40px;text-align:left" if portrait else "align-items:center;gap:44px;justify-content:center"
     return f"""<div style="width:{w}px;height:{h}px;background:{CAR_BG};padding:12px 28px;display:flex;flex-direction:column">
@@ -185,8 +185,8 @@ def p_row(av, title, sub, trailing=""):
 
 
 PHONE_PINS = """[
-  {x:560,y:380,kind:'parked',label:'Equinox EV',size:36,labelSize:12},
-  {x:430,y:250,kind:'moving',label:'Blazer · Sarah',size:36,labelSize:12},
+  {x:560,y:380,kind:'parked',label:'Family SUV',size:36,labelSize:12},
+  {x:430,y:250,kind:'moving',label:'Sedan · Sarah',size:36,labelSize:12},
   {x:505,y:430,kind:'me',initial:'M',size:34},
   {x:615,y:300,kind:'person',initial:'A',label:'Ava',size:34,labelSize:12}]"""
 PHONE_PLACES = "[{x:545,y:400,r:70,name:''},{x:615,y:300,r:46,name:''}]"
@@ -201,8 +201,8 @@ def phone_map(h):
       <div style="position:absolute;left:0;right:0;bottom:0;height:{int(h*0.43)}px;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.12);padding-top:8px">
         <div style="width:40px;height:4px;border-radius:2px;background:{LINE};margin:0 auto 10px"></div>
         <div style="font:700 13px/1 var(--ui);color:{MUTED};padding:4px 20px 6px;letter-spacing:.02em">FAMILY · 3 PEOPLE · 2 CARS</div>
-        {p_row(p_avatar('parked'), 'Equinox EV', 'Parked at Home · 2 min ago')}
-        {p_row(p_avatar('moving'), 'Blazer', 'Sarah driving · 34 mph')}
+        {p_row(p_avatar('parked'), 'Family SUV', 'Parked at Home · 2 min ago')}
+        {p_row(p_avatar('moving'), 'Sedan', 'Sarah driving · 34 mph')}
         {p_row(p_avatar('person','A'), 'Ava', 'At School · 91% battery')}
         {p_row(p_avatar('me','M'), 'You', 'Sharing with Family')}
       </div>
@@ -221,7 +221,7 @@ def phone_pick(h):
     return f"""<div style="height:{h}px;background:#fff;display:flex;flex-direction:column">{status_bar()}
       <div style="padding:16px 24px 8px">
         <div style="width:60px;height:60px;border-radius:50%;background:#FEF3DC;display:flex;align-items:center;justify-content:center"><svg width="32" height="32" viewBox="0 0 24 24"><path fill="#B06000" d="M18.9 6c-.2-.6-.7-1-1.4-1h-11c-.7 0-1.2.4-1.4 1L3 12v8c0 .6.4 1 1 1h1c.6 0 1-.4 1-1v-1h12v1c0 .6.4 1 1 1h1c.6 0 1-.4 1-1v-8l-2.1-6zM6.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm11 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 11l1.5-4.5h11L19 11H5z"/></svg></div>
-        <div style="font:700 24px/1.25 var(--ui);color:{INK};margin-top:14px">Who can see Equinox EV?</div>
+        <div style="font:700 24px/1.25 var(--ui);color:{INK};margin-top:14px">Who can see Family SUV?</div>
         <div style="font:400 15px/1.45 var(--ui);color:{MUTED};margin-top:8px">Everyone in a checked convoy sees where this car is and whether it's driving.</div>
         <div style="font:600 13px/1 var(--ui);color:{MUTED};margin-top:20px">Your convoys</div></div>
       {check_row('Family','4 people · 1 other car',True)}{check_row('Hockey carpool','5 people · 2 other cars',True)}{check_row('Work','9 people',False)}
@@ -235,7 +235,7 @@ def phone_added(h):
     return f"""<div style="height:{h}px;background:#fff;display:flex;flex-direction:column">{status_bar()}
       <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 32px;text-align:center">
         <div style="width:96px;height:96px;border-radius:50%;background:#E6F4EA;display:flex;align-items:center;justify-content:center"><svg width="48" height="48" viewBox="0 0 24 24"><path fill="#188038" d="M18.9 6c-.2-.6-.7-1-1.4-1h-11c-.7 0-1.2.4-1.4 1L3 12v8c0 .6.4 1 1 1h1c.6 0 1-.4 1-1v-1h12v1c0 .6.4 1 1 1h1c.6 0 1-.4 1-1v-8l-2.1-6zM6.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm11 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 11l1.5-4.5h11L19 11H5z"/></svg></div>
-        <div style="font:700 26px/1.25 var(--ui);color:{INK};margin-top:22px">Equinox EV is on your map</div>
+        <div style="font:700 26px/1.25 var(--ui);color:{INK};margin-top:22px">Family SUV is on your map</div>
         <div style="font:400 16px/1.5 var(--ui);color:{MUTED};margin-top:10px">Family can see it now. To change who sees it, tap the car in your list.</div></div>
       <div style="padding:0 24px 32px;display:flex;flex-direction:column;gap:10px">
         <div style="height:50px;border-radius:999px;background:{BRAND};color:#fff;font:600 16px/50px var(--ui);text-align:center">See the map</div>
@@ -255,9 +255,9 @@ def phone_activity(h):
       <div style="font:700 24px/1.2 var(--ui);color:{INK};padding:6px 20px 4px">Activity</div>
       <div style="font:400 14px/1.4 var(--ui);color:{MUTED};padding:0 20px 10px">Family · today</div>
       {activity_row(p_avatar('person','A'), 'Ava arrived at School', '8:02 AM')}
-      {activity_row(p_avatar('moving'), 'Blazer left Home', '7:46 AM')}
+      {activity_row(p_avatar('moving'), 'Sedan left Home', '7:46 AM')}
       {activity_row(p_avatar('person','S'), 'Sarah left Home', '7:45 AM')}
-      {activity_row(p_avatar('parked'), 'Equinox EV arrived at Home', 'Yesterday, 6:12 PM')}
+      {activity_row(p_avatar('parked'), 'Family SUV arrived at Home', 'Yesterday, 6:12 PM')}
       {activity_row(p_avatar('me','M'), 'You arrived at Home', 'Yesterday, 6:12 PM')}
       <div style="display:flex;align-items:center;gap:12px;padding:16px 20px">{place()}<div style="font:600 15px/1.3 var(--ui);color:#5B45D6">Places: Home, School, Work</div></div></div>"""
 
@@ -311,12 +311,12 @@ def feature():
         <div style="position:relative;width:100%;height:100%;border-radius:14px;overflow:hidden">
           <div id="fmap" style="position:absolute;inset:0"></div>
           <div style="position:absolute;left:10px;top:10px;bottom:10px;width:170px;background:#1E2125;border-radius:12px;padding:10px 0">
-            {"".join(f'<div style="display:flex;align-items:center;gap:8px;padding:8px 10px"><div style="width:18px;height:18px;border-radius:{r};background:{c}"></div><div><div style="font:500 11px/1.2 var(--car);color:#E8EAED">{t}</div><div style="font:400 9px/1.3 var(--car);color:#9AA0A6">{s}</div></div></div>' for c, r, t, s in [('#F29900','5px','Equinox EV','Parked at Home'),('#188038','5px','Blazer','Sarah driving'),('#7B1FA2','50%','Michael','At Home'),('#1A73E8','50%','Ava','At School')])}
+            {"".join(f'<div style="display:flex;align-items:center;gap:8px;padding:8px 10px"><div style="width:18px;height:18px;border-radius:{r};background:{c}"></div><div><div style="font:500 11px/1.2 var(--car);color:#E8EAED">{t}</div><div style="font:400 9px/1.3 var(--car);color:#9AA0A6">{s}</div></div></div>' for c, r, t, s in [('#F29900','5px','Family SUV','Parked at Home'),('#188038','5px','Sedan','Sarah driving'),('#7B1FA2','50%','Michael','At Home'),('#1A73E8','50%','Ava','At School')])}
           </div></div></div>
       <div style="position:absolute;left:884px;top:222px;width:120px;height:236px;border-radius:22px;background:#0E1013;padding:5px;box-shadow:0 14px 40px rgba(0,0,0,.45)">
         <div style="position:relative;width:100%;height:100%;border-radius:18px;overflow:hidden;background:#fff"><div id="pmap" style="position:absolute;inset:0"></div>
           <div style="position:absolute;left:0;right:0;bottom:0;height:86px;background:#fff;border-radius:12px 12px 0 0;padding:10px 8px">
-            {"".join(f'<div style="display:flex;align-items:center;gap:6px;padding:3px 0"><div style="width:13px;height:13px;border-radius:{r};background:{c}"></div><div style="font:600 8.5px/1.2 var(--ui);color:#1B1F24">{t}</div></div>' for c, r, t in [('#F29900','4px','Equinox EV'),('#188038','4px','Blazer'),('#1A73E8','50%','Ava')])}
+            {"".join(f'<div style="display:flex;align-items:center;gap:6px;padding:3px 0"><div style="width:13px;height:13px;border-radius:{r};background:{c}"></div><div style="font:600 8.5px/1.2 var(--ui);color:#1B1F24">{t}</div></div>' for c, r, t in [('#F29900','4px','Family SUV'),('#188038','4px','Sedan'),('#1A73E8','50%','Ava')])}
           </div></div></div></div>
       <script>
         document.getElementById('fmap').innerHTML = mapSVG(424, 274, {{dark:true, ox:228, oy:261, zoom:1.5, pins:[{{x:700,y:560,kind:'parked',size:26}},{{x:575,y:300,kind:'moving',size:26}},{{x:640,y:640,kind:'me',initial:'M',size:22}},{{x:700,y:420,kind:'person',initial:'A',size:22}}], places:[{{x:700,y:590,r:70,name:''}}]}});

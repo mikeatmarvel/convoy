@@ -30,13 +30,13 @@ convoy/
 **Cars in convoys.** A car belongs to one person, and only that person decides which convoys see it. The car itself never makes a choice:
 - **On the car:** the list starts with **Showing: Family**. Tapping it switches which convoy the car's map shows; it doesn't change who can see the car. **+** shows a QR code (straight away if the car isn't on an account yet; otherwise from a menu: *Choose who can see this car*, *Add another car*, *Sold this car or changed hands?*).
 - **On the phone, scanning that code leads to exactly one screen:**
-  - **Your car** → "Who can see Equinox EV?": tick convoys, Save. Also reachable from the group icon next to any of your cars.
-  - **A car owned by someone in one of your convoys** → "Ask Sarah to share Blazer?" She gets a request on her phone and approves or declines.
+  - **Your car** → "Who can see Family SUV?": tick convoys, Save. Also reachable from the group icon next to any of your cars.
+  - **A car owned by someone in one of your convoys** → "Ask Sarah to share Sedan?" She gets a request on her phone and approves or declines.
   - **A car on a stranger's account** → "Move to my account?" needs an explicit confirmation; the previous owner is told it moved and it leaves their convoys. Cars are never moved silently.
 
 **Consent before permission.** The app never shows a system location prompt until the user has seen what's shared (location, battery, speed, place alerts), who sees it (the circle and its member count), and has tapped **Share my location**. After that the system prompts appear: "While using" first, then "Allow all the time". Turning sharing off in every circle stops the location stream and deletes the user's last position.
 
-**Places and alerts.** Long-press the map to add a place (Home, School…) with a radius. The server checks every person and car position that comes in against the circle's places and writes activity like "Mom arrived at Home" or "Blazer left School". It also pushes that alert to the other members' devices.
+**Places and alerts.** Long-press the map to add a place (Home, School…) with a radius. The server checks every person and car position that comes in against the circle's places and writes activity like "Mom arrived at Home" or "Sedan left School". It also pushes that alert to the other members' devices.
 
 ### Data model
 ```
