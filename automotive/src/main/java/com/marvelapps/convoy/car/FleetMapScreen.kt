@@ -224,7 +224,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                     // Either "Family SUV / Parked · 5 min ago" or, with "Status first" on, the reverse.
                     .setTitle(if (statusFirst) v.status(now, waiting) else title)
                     .addText(if (statusFirst) title else v.status(now, waiting))
-                    .setImage(PinColors.icon(carContext, if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, pin), Row.IMAGE_TYPE_ICON)
+                    .setImage(PinColors.icon(carContext, if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, pin), Row.IMAGE_TYPE_SMALL)
                     .setOnClickListener {
                         renderer.focus(v.id)
                         screenManager.push(VehicleScreen(carContext, renderer, v.id))
