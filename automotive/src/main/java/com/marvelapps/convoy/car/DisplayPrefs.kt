@@ -14,5 +14,9 @@ object DisplayPrefs {
     fun listHidden(ctx: Context) = prefs(ctx).getBoolean("list_hidden", false)
     fun setListHidden(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("list_hidden", on).apply()
 
+    /** Every car and person gets its own color, on this screen only. */
+    fun autoColors(ctx: Context) = prefs(ctx).getBoolean("auto_colors", false)
+    fun setAutoColors(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("auto_colors", on).apply()
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

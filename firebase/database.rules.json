@@ -27,6 +27,10 @@
         "device": {
           ".write": "auth != null && auth.uid === $carId",
           ".validate": "newData.isString() && newData.val().length <= 64"
+        },
+        "color": {
+          ".write": "auth != null && (auth.uid === $carId || root.child('cars').child($carId).child('owner').val() === auth.uid)",
+          ".validate": "newData.isString() && newData.val().matches(/^#[0-9A-F]{6}$/)"
         }
       }
     },
@@ -213,6 +217,22 @@
         "$c": {
           ".write": "auth != null && auth.uid === $carId && root.child('cars').child($carId).child('owner').exists()",
           ".validate": "newData.isBoolean()"
+        }
+      }
+    },
+    "outbox": {
+      "$carId": {
+        "$mid": {
+          ".write": "auth != null && auth.uid === $carId && root.child('cars').child($carId).child('owner').exists() && !data.exists()",
+          ".validate": "newData.hasChildren(['to','kind','preset']) && newData.child('preset').isNumber() && newData.child('to').isString() && newData.child('to').val().length < 64 && (newData.child('kind').val() === 'p' || newData.child('kind').val() === 'c' || newData.child('kind').val() === 'convoy')"
+        }
+      }
+    },
+    "inbox": {
+      "$carId": {
+        ".read": "auth != null && auth.uid === $carId",
+        "$mid": {
+          ".write": "auth != null && auth.uid === $carId && !newData.exists()"
         }
       }
     }

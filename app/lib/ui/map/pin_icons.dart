@@ -18,11 +18,19 @@ class PinIcons {
   final _cache = <String, Uint8List>{};
   final _pending = <String>{};
 
-  static Color colorFor(Pin p, int now) => p.isMe
-      ? PinColors.me
-      : p.kind == PinKind.person
-          ? PinColors.person
-          : (p.isMoving(now) ? PinColors.carMoving : PinColors.carParked);
+  static Color colorFor(Pin p, int now) {
+    if (p.isMe) return PinColors.me;
+    if (p.kind == PinKind.person) return PinColors.person;
+    final chosen = carColor(p.color);
+    if (chosen != null) return chosen; // the owner's pick, same on every phone and car
+    return p.isMoving(now) ? PinColors.carMoving : PinColors.carParked;
+  }
+
+  static Color? carColor(String? hex) {
+    if (hex == null || hex.length != 7) return null;
+    final v = int.tryParse(hex.substring(1), radix: 16);
+    return v == null ? null : Color(0xFF000000 | v);
+  }
 
   String keyFor(Pin p, int now, bool dark) => '${p.label}|${colorFor(p, now).toARGB32()}|$dark';
 

@@ -84,4 +84,22 @@
     <string name="pref_status_first_text">\"Parked · 5 min ago\" above the name</string>
     <string name="pref_hide_list">Hide list</string>
     <string name="pref_hide_list_text">More room for the map</string>
+    <string name="car_color">Car color</string>
+    <string name="color_default">Default</string>
+    <string name="color_default_text">Green when moving, orange when parked</string>
+    <string name="pref_auto_colors">Auto colors</string>
+    <string name="pref_auto_colors_text">A different color for everyone, on this screen only</string>
+    <string name="directions">Directions</string>
+    <string name="message">Message</string>
+    <string name="no_nav_app">No navigation app found</string>
+    <string name="to_who">To: %1$s</string>
+    <string name="to_everyone_in">Everyone in %1$s</string>
+    <string name="to_switch">Tap to change</string>
+    <string name="to_only">Only them</string>
+    <string name="sent_to">Sent to %1$s</string>
+    <string name="preset_rest_stop">Need a rest stop soon</string>
+    <string name="preset_gas">Need gas soon</string>
+    <string name="preset_food">Let\'s stop for food</string>
+    <string name="preset_slow_down">Slow down, I\'m falling behind</string>
+    <string name="preset_all_good">All good here</string>
 </resources>

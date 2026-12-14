@@ -219,12 +219,8 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     private fun addVehicleLayers(s: Style) {
         s.addSource(GeoJsonSource(SOURCE))
 
-        val color = Expression.switchCase(
-            Expression.toBool(Expression.get("ownerPhone")), Expression.color(ConvoyTokens.PIN_ME),
-            Expression.toBool(Expression.get("person")), Expression.color(ConvoyTokens.PIN_PERSON),
-            Expression.toBool(Expression.get("moving")), Expression.color(ConvoyTokens.PIN_CAR_MOVING),
-            Expression.color(ConvoyTokens.PIN_CAR_PARKED),
-        )
+        // Each feature carries its pin color (PinColors.of), so chosen and auto colors just work.
+        val color = Expression.toColor(Expression.get("color"))
 
         s.addLayer(
             CircleLayer(LAYER_HALO, SOURCE).withProperties(
@@ -264,6 +260,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
                 addBooleanProperty("ownerPhone", v.isOwnerPhone)
                 addBooleanProperty("person", v.isPerson)
                 addBooleanProperty("moving", v.isMoving(now))
+                addStringProperty("color", PinColors.hex(PinColors.of(v, DisplayPrefs.autoColors(carContext), now)))
             }
         }
         source.setGeoJson(FeatureCollection.fromFeatures(features))

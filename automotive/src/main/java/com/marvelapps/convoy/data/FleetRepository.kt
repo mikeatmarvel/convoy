@@ -103,6 +103,7 @@ object FleetRepository {
             com.marvelapps.convoy.ConvoyApp.deviceKey?.let { db.getReference("cars/$id/device").setValue(it) }
             watchHidden(id)
             watchViewers(id)
+            watchInbox(id)
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
                 onOwnerChanged(snap.getValue(String::class.java))
@@ -211,6 +212,40 @@ object FleetRepository {
         }
     }
 
+    /** Set this car's color for everyone ("#RRGGBB"), or null for the default. */
+    fun setThisCarColor(hex: String?) {
+        val self = _thisCarId.value ?: return
+        db.getReference("cars/$self/color").setValue(hex)
+    }
+
+    /** Send a preset message. kind: "p" a person, "c" a car, "convoy" everyone in a convoy. */
+    fun sendPreset(to: String, kind: String, preset: Int) {
+        val self = _thisCarId.value ?: return
+        db.getReference("outbox/$self").push().setValue(
+            mapOf("to" to to, "kind" to kind, "preset" to preset, "ts" to ServerValue.TIMESTAMP)
+        )
+    }
+
+    data class Incoming(val from: String, val text: String)
+
+    private val _incoming = kotlinx.coroutines.flow.MutableSharedFlow<Incoming>(extraBufferCapacity = 8)
+    /** Messages sent to this car. Each arrives once, then is removed from the server. */
+    val incoming: kotlinx.coroutines.flow.SharedFlow<Incoming> = _incoming
+
+    private fun watchInbox(self: String) {
+        db.getReference("inbox/$self").addChildEventListener(object : com.google.firebase.database.ChildEventListener {
+            override fun onChildAdded(s: DataSnapshot, previous: String?) {
+                val text = s.child("text").getValue(String::class.java)
+                if (text != null) _incoming.tryEmit(Incoming(s.child("from").getValue(String::class.java) ?: "Convoy", text))
+                s.ref.removeValue()
+            }
+            override fun onChildChanged(s: DataSnapshot, previous: String?) {}
+            override fun onChildRemoved(s: DataSnapshot) {}
+            override fun onChildMoved(s: DataSnapshot, previous: String?) {}
+            override fun onCancelled(e: com.google.firebase.database.DatabaseError) {}
+        })
+    }
+
     /** "Sold this car?": the server takes it off the owner's account and every map. */
     fun releaseThisCar() {
         val self = _thisCarId.value ?: return
@@ -266,6 +301,9 @@ object FleetRepository {
             db.getReference("cars/$id/name").listen { s ->
                 val name = s.getValue(String::class.java)
                 if (name != null) updateVehicle(id) { it.copy(name = name) }
+            },
+            db.getReference("cars/$id/color").listen { s ->
+                updateVehicle(id) { it.copy(color = s.getValue(String::class.java)) }
             },
             db.getReference("locations/$id").listen { s ->
                 if (!s.exists()) return@listen

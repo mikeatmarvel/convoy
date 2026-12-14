@@ -98,6 +98,19 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
     fun onDayNightChanged() = renderer.onDayNightChanged()
 
     init {
+        // Messages to this car show as an alert over whatever screen is open.
+        lifecycleScope.launch {
+            FleetRepository.incoming.collect { m ->
+                runCatching {
+                    carContext.getCarService(AppManager::class.java).showAlert(
+                        androidx.car.app.model.Alert.Builder(m.hashCode(), androidx.car.app.model.CarText.create(m.from), 10_000)
+                            .setSubtitle(androidx.car.app.model.CarText.create(m.text))
+                            .setIcon(icon(R.drawable.ic_car, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)))
+                            .build()
+                    )
+                }.onFailure { androidx.car.app.CarToast.makeText(carContext, "${m.from}: ${m.text}", androidx.car.app.CarToast.LENGTH_LONG).show() }
+            }
+        }
         lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onResume(owner: androidx.lifecycle.LifecycleOwner) = invalidate() // settings may have changed
         })
@@ -107,7 +120,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
         val now = System.currentTimeMillis()
         return "${FleetRepository.ownerId.value != null}:${LocationConsent.nextStep(carContext)}:" +
             "${FleetRepository.selectedConvoy.value}:${FleetRepository.convoys.value}|" +
-            vehicles.joinToString("|") { "${it.id}:${it.name}:${it.status(now, "")}" }
+            vehicles.joinToString("|") { "${it.id}:${it.name}:${it.color}:${it.status(now, "")}" }
     }
 
     private fun maybeInvalidate() {
@@ -203,13 +216,8 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                 v.isOwnerPhone -> "${v.name} (you)"
                 else -> v.label
             }
-            // Design system pin colours (same in both themes)
-            val pin = when {
-                v.isOwnerPhone -> ConvoyTokens.PIN_ME
-                v.isPerson -> ConvoyTokens.PIN_PERSON
-                v.isMoving(now) -> ConvoyTokens.PIN_CAR_MOVING
-                else -> ConvoyTokens.PIN_CAR_PARKED
-            }
+            // Same color as the pin: chosen car color, auto colors, or the design-system defaults.
+            val pin = PinColors.of(v, DisplayPrefs.autoColors(carContext), now)
             val tint = CarColor.createCustom(pin, pin)
             list.addItem(
                 Row.Builder()
@@ -217,7 +225,10 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                     .setTitle(if (statusFirst) v.status(now, waiting) else title)
                     .addText(if (statusFirst) title else v.status(now, waiting))
                     .setImage(icon(if (v.isPerson) R.drawable.ic_person else R.drawable.ic_car, tint), Row.IMAGE_TYPE_ICON)
-                    .setOnClickListener { renderer.focus(v.id) }
+                    .setOnClickListener {
+                        renderer.focus(v.id)
+                        screenManager.push(VehicleScreen(carContext, renderer, v.id))
+                    }
                     .build()
             )
         }

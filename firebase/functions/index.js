@@ -523,6 +523,49 @@ async function detachCar(carId, owner, updates) {
   await clearCarHides(carId, updates);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Preset messages from a car: to one person, one car, or a whole convoy. Presets only (no free text
+// while driving), so the server holds the wording.
+
+const PRESETS = [
+  "Need a rest stop soon",
+  "Need gas soon",
+  "Let's stop for food",
+  "Slow down, I'm falling behind",
+  "All good here",
+];
+
+exports.onCarMessage = onValueWritten("/outbox/{carId}/{mid}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const { carId, mid } = event.params;
+  const msg = event.data.after.val() || {};
+  await db.ref(`outbox/${carId}/${mid}`).remove();
+  const text = PRESETS[msg.preset];
+  const owner = await val(`cars/${carId}/owner`);
+  if (!text || !owner) return;
+  const carName = (await val(`cars/${carId}/name`)) || "A car";
+  const ownerName = String((await val(`users/${owner}/name`)) || "").split(" ")[0];
+  const from = ownerName ? `${ownerName}'s ${carName}` : carName;
+  const to = String(msg.to || "");
+  const canSee = async (id) => id === owner || !!(await val(`visibleTo/${owner}/${id}`)) || !!(await val(`owners/${owner}/cars/${id}`));
+  const toCar = async (id) => {
+    if (id === carId) return;
+    await db.ref(`inbox/${id}`).push({ from, text, ts: TS });
+  };
+
+  if (msg.kind === "p" && (await canSee(to))) {
+    await pushTo(to, from, text);
+  } else if (msg.kind === "c" && (await canSee(to))) {
+    await toCar(to);
+  } else if (msg.kind === "convoy" && (await val(`userCircles/${owner}/${to}`))) {
+    const [members, cars, name] = await Promise.all([val(`circleMembers/${to}`), val(`circleCars/${to}`), val(`circles/${to}/name`)]);
+    await Promise.all([
+      ...Object.keys(members || {}).map((uid) => pushTo(uid, `${from} → ${name || "Convoy"}`, text)),
+      ...Object.keys(cars || {}).map(toCar),
+    ]);
+  }
+});
+
 // "Sold this car?" on the car itself: it leaves the owner's account and every phone and car that saw
 // it, with no code. The new owner adds it like any car.
 exports.onReleaseCar = onValueWritten("/releaseCar/{carId}", async (event) => {

@@ -24,6 +24,7 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
 
     init {
         lifecycleScope.launch { FleetRepository.viewers.collect { invalidate() } }
+        lifecycleScope.launch { FleetRepository.vehicles.collect { invalidate() } } // color changes
     }
 
     override fun onGetTemplate(): Template {
@@ -36,6 +37,26 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(CarViewersScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.car_color))
+                    .addText(colorName())
+                    .setImage(icon(R.drawable.ic_car, thisCarTint()), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CarColorScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.pref_auto_colors))
+                    .addText(carContext.getString(R.string.pref_auto_colors_text))
+                    .setToggle(
+                        Toggle.Builder { on -> DisplayPrefs.setAutoColors(carContext, on) }
+                            .setChecked(DisplayPrefs.autoColors(carContext))
+                            .build()
+                    )
                     .build()
             )
             .addItem(
@@ -76,6 +97,17 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
+    }
+
+    private fun thisColorHex(): String? = FleetRepository.vehicles.value[FleetRepository.thisCarId.value]?.color
+
+    private fun colorName(): String =
+        PinColors.PALETTE.firstOrNull { it.second.equals(thisColorHex(), ignoreCase = true) }?.first
+            ?: carContext.getString(R.string.color_default)
+
+    private fun thisCarTint(): CarColor {
+        val c = thisColorHex()?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: ConvoyTokens.PIN_CAR_PARKED
+        return CarColor.createCustom(c, c)
     }
 
     /** "Family, Hockey carpool" or "Only you". */

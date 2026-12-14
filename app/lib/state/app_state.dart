@@ -203,6 +203,10 @@ class AppState extends ChangeNotifier {
             pin.name = (e.snapshot.value as String?) ?? pin.name;
             notifyListeners();
           }, onError: (_) {}),
+          _db.ref('cars/$id/color').onValue.listen((e) {
+            pin.color = e.snapshot.value as String?;
+            notifyListeners();
+          }, onError: (_) {}),
           _db.ref('locations/$id').onValue.listen((e) {
             final v = e.snapshot.value as Map?;
             if (v != null) pin.applyLocation(v);
@@ -279,6 +283,9 @@ class AppState extends ChangeNotifier {
       rethrow;
     }
   }
+
+  /// Set one of my cars' color for everyone ("#RRGGBB"), or null for the default.
+  Future<void> setCarColor(String carId, String? hex) => _db.ref('cars/$carId/color').set(hex);
 
   /// Remove someone else's car from my list and map, or bring it back.
   Future<void> setCarMuted(String carId, bool muted) =>

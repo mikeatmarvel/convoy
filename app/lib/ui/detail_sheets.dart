@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import 'car_convoys.dart';
+import 'map/pin_icons.dart';
 
 /// Tap a person in the list: see them on the map, or stop sharing your location with just them.
 Future<void> showPersonSheet(
@@ -100,6 +101,15 @@ Future<void> showCarSheet(BuildContext context, {required Pin car, VoidCallback?
                 },
               ),
               ListTile(
+                leading: Icon(Icons.circle, color: PinIcons.carColor(car.color) ?? Theme.of(ctx).disabledColor),
+                title: const Text('Color'),
+                subtitle: const Text('Everyone sees this color'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickColor(context, car);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.edit_outlined),
                 title: const Text('Rename'),
                 onTap: () async {
@@ -151,6 +161,53 @@ Future<void> showHiddenCarsSheet(BuildContext context) {
       },
     ),
   );
+}
+
+/// Same palette as the car app (PinColors.PALETTE).
+const carPalette = {
+  'Blue': '#1A73E8',
+  'Red': '#D93025',
+  'Green': '#188038',
+  'Orange': '#F29900',
+  'Purple': '#9334E6',
+  'Teal': '#12B5CB',
+  'Pink': '#E52592',
+  'Gray': '#5F6368',
+};
+
+Future<void> _pickColor(BuildContext context, Pin car) async {
+  final picked = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${car.name} color', style: Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height: 16),
+          Wrap(spacing: 16, runSpacing: 16, children: [
+            for (final e in carPalette.entries)
+              Tooltip(
+                message: e.key,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.pop(ctx, e.value),
+                  child: CircleAvatar(
+                    radius: 22,
+                    backgroundColor: PinIcons.carColor(e.value),
+                    child: car.color == e.value ? const Icon(Icons.check, color: Colors.white) : null,
+                  ),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Default')),
+        ]),
+      ),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  await _run(context, () => AppState.instance.setCarColor(car.id, picked.isEmpty ? null : picked));
 }
 
 Future<void> _rename(BuildContext context, Pin car) async {

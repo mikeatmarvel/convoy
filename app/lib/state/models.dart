@@ -40,6 +40,7 @@ class Pin {
   final bool isMe;
   final bool isMine; // my own car
   String? ownerName; // first name of another person's car's owner
+  String? color; // a car's chosen color, "#RRGGBB"
 
   /// "Angelo's Nissan Rogue" for someone else's car; just the name for yours and for people.
   String get label => kind == PinKind.car && !isMine && ownerName != null ? "$ownerName's $name" : name;

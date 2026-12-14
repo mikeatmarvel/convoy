@@ -20,6 +20,8 @@ data class Vehicle(
     val battery: Int? = null,
     /** First name of the owner, for other people's cars: "Angelo's Nissan Rogue". */
     val ownerName: String? = null,
+    /** A car's chosen color ("#1A73E8"), set by its owner. */
+    val color: String? = null,
 ) {
     val label: String get() = if (!isPerson && ownerName != null) "$ownerName's $name" else name
 
