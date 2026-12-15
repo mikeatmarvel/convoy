@@ -7,9 +7,9 @@
     <string name="map_style_night" translatable="false">https://tiles.openfreemap.org/styles/dark</string>
 
     <string name="add_vehicle">Add vehicle</string>
-    <string name="add_title">Add this car</string>
+    <string name="add_title">Share this car</string>
     <string name="add_scan_title">Scan with your phone</string>
-    <string name="add_scan_text">Sign in with your number. That\'s it.</string>
+    <string name="add_scan_text">Scan with your phone and this car shows up on your map.</string>
     <string name="add_manual_title">No camera? Go to %1$s/c</string>
     <string name="add_manual_text">Code %1$s · or type it in your other car</string>
 
@@ -62,10 +62,10 @@
     <!-- First run. One promise, one action. -->
     <string name="welcome_title">Welcome to Convoy</string>
     <string name="welcome_message">Your family and your cars, live on one map.</string>
-    <string name="welcome_add">Add this car</string>
+    <string name="welcome_add">Share this car</string>
     <string name="welcome_later">Later</string>
-    <string name="onboard_row_title">Add this car</string>
-    <string name="onboard_row_text">Takes 30 seconds with your phone</string>
+    <string name="onboard_row_title">Share this car</string>
+    <string name="onboard_row_text">Scan the code with your phone</string>
     <string name="claim_already">Already on your account</string>
     <string name="claim_moved">Car moved to new owner</string>
     <string name="settings_title">This car</string>
@@ -105,14 +105,22 @@
     <string name="addcode_menu_title">Add another car</string>
     <string name="addcode_menu_text">Open Convoy in that car and tap +</string>
     <string name="addcode_how_title">Open Convoy in the other car and tap +</string>
-    <string name="addcode_how_text">Type the code shown under its QR. Both cars will see each other.</string>
+    <string name="addcode_how_text">Type the code shown under its QR. The two cars will see each other.</string>
     <string name="addcode_hint">Code, like ABCD-1234</string>
     <string name="addcode_add">Add car %1$s</string>
     <string name="addcode_adding">Adding %1$s…</string>
-    <string name="addcode_added">%1$s added</string>
-    <string name="addcode_already">%1$s is already on your account</string>
+    <string name="addcode_added">You and %1$s now see each other</string>
+    <string name="addcode_already">You and %1$s already see each other</string>
     <string name="addcode_expired">That code expired. Tap + on the other car for a new one.</string>
     <string name="addcode_self">That\'s this car\'s code. Enter the other car\'s code.</string>
     <string name="addcode_other">That car is on someone else\'s account. Add it from your phone.</string>
     <string name="addcode_not_found">Code not found. Check it and try again.</string>
+    <string name="share_car_title">Share this car</string>
+    <string name="share_car_text">Whoever scans the code sees this car</string>
+    <string name="shared_with">Shared with %1$s</string>
+    <string name="already_shared_with">%1$s already sees this car</string>
+    <string name="viewers_no_one">Not shared yet</string>
+    <string name="viewers_none_yet">Not shared yet. Tap Share this car and scan the code with a phone.</string>
+    <string name="follower_person">Scanned this car\'s code</string>
+    <string name="follower_car">A car that shares with this one</string>
 </resources>

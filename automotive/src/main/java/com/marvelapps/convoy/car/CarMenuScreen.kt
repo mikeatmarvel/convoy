@@ -25,12 +25,23 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
 
     init {
         lifecycleScope.launch { FleetRepository.viewers.collect { invalidate() } }
+        lifecycleScope.launch { FleetRepository.followers.collect { invalidate() } }
         lifecycleScope.launch { FleetRepository.vehicles.collect { invalidate() } } // color changes
     }
 
     override fun onGetTemplate(): Template {
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val list = ItemList.Builder()
+            .addItem(
+                // Show this car's QR: whoever scans it sees this car.
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.share_car_title))
+                    .addText(carContext.getString(R.string.share_car_text))
+                    .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(AddVehicleScreen(carContext)) }
+                    .build()
+            )
             .addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.menu_share_title))
@@ -91,6 +102,8 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     )
                     .build()
             )
+        // Selling it: only a car with an owner has an account to leave.
+        if (FleetRepository.ownerId.value != null) list
             .addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.menu_transfer_title))
@@ -100,12 +113,11 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { screenManager.push(SoldCarScreen(carContext)) }
                     .build()
             )
-            .build()
 
         return ListTemplate.Builder()
             .setTitle(carContext.getString(R.string.settings_title))
             .setHeaderAction(Action.BACK)
-            .setSingleList(list)
+            .setSingleList(list.build())
             .build()
     }
 
@@ -121,7 +133,8 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
     /** "Family, Hockey carpool" or "Only you". */
     private fun summary(): String {
         val v = FleetRepository.viewers.value ?: return carContext.getString(R.string.loading)
-        return if (v.isEmpty()) carContext.getString(R.string.viewers_only_you) else v.values.joinToString(", ") { it.name }
+        val names = FleetRepository.followers.value.orEmpty().map { it.name } + v.values.map { it.name }
+        return if (names.isEmpty()) carContext.getString(R.string.viewers_no_one) else names.joinToString(", ")
     }
 
     private fun icon(res: Int, tint: CarColor): CarIcon =

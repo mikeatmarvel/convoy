@@ -71,6 +71,7 @@ object FleetRepository {
     /** The convoy the car is showing; null = all of them. Viewing only: it never changes who sees what. */
     val selectedConvoy = MutableStateFlow<String?>(null)
     private var circleCarIds = emptySet<String>()
+    private var followedCarIds = emptySet<String>()
 
     suspend fun ensureSignedIn(): String {
         Firebase.auth.currentUser?.let { return it.uid }
@@ -104,6 +105,7 @@ object FleetRepository {
             watchHidden(id)
             watchViewers(id)
             watchInbox(id)
+            watchFollowed(id)
             watchCar(id)
             ownerSub = db.getReference("cars/$id/owner").listen { snap ->
                 onOwnerChanged(snap.getValue(String::class.java))
@@ -175,6 +177,36 @@ object FleetRepository {
     private var lastOwnerPhones: Set<String> = emptySet()
     private var hiddenFromThisCar: Set<String> = emptySet()
 
+    /** Cars this car follows (their codes were typed here, or they typed this car's): visibleTo/{self}. */
+    private fun watchFollowed(self: String) {
+        db.getReference("visibleTo/$self").listen { snap ->
+            followedCarIds = snap.children.filter { it.child("t").getValue(String::class.java) == "c" }.mapNotNull { c ->
+                c.key?.also { id ->
+                    val ownerName = c.child("ownerName").getValue(String::class.java)
+                    if (ownerName != null) updateVehicle(id) { it.copy(ownerName = ownerName) }
+                }
+            }.toSet() - self
+            refreshCars()
+        }
+    }
+
+    /** Someone (a phone or a car) this car is shared with. */
+    data class Follower(val id: String, val name: String, val isCar: Boolean)
+
+    private val _followers = MutableStateFlow<List<Follower>?>(null)
+    /** Everyone this car is shared with because they scanned or typed its code. Null until loaded. */
+    val followers: StateFlow<List<Follower>?> = _followers
+
+    /** This car is shared with someone, or has an owner: past first-run setup. */
+    fun isSetUp() = _ownerId.value != null || !_followers.value.isNullOrEmpty()
+
+    /** Stop sharing this car with one follower. */
+    fun removeFollower(viewerId: String) {
+        val self = _thisCarId.value ?: return
+        _followers.value = _followers.value?.filterNot { it.id == viewerId } // show it right away
+        db.getReference("carFollowerRemove/$self/$viewerId").setValue(true)
+    }
+
     /** One convoy this car is in, as the car's "Who can see this car" screen shows it. */
     data class ConvoyViewers(val name: String, val people: String, val count: Int)
 
@@ -184,6 +216,10 @@ object FleetRepository {
 
     private fun watchViewers(self: String) {
         db.getReference("carViewers/$self").listen { snap ->
+            _followers.value = snap.child("_followers").children.mapNotNull { f ->
+                val id = f.key ?: return@mapNotNull null
+                Follower(id, f.child("name").getValue(String::class.java) ?: "Someone", f.child("kind").getValue(String::class.java) == "c")
+            }.sortedBy { it.name.lowercase() }
             if (!snap.exists()) { _viewers.value = emptyMap(); return@listen }
             _viewers.value = snap.children.filter { it.key?.startsWith("_") == false }.associate { c ->
                 c.key!! to ConvoyViewers(
@@ -279,7 +315,7 @@ object FleetRepository {
 
     private fun refreshCars() {
         val self = _thisCarId.value ?: return
-        syncCars(ownerCarIds + circleCarIds + self)
+        syncCars(ownerCarIds + circleCarIds + followedCarIds + self)
     }
 
     private fun syncCars(ids: Set<String>) {

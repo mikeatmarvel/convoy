@@ -23,9 +23,10 @@ class WelcomeScreen(carContext: CarContext) : Screen(carContext) {
 
     init {
         Welcome.markSeen(carContext)
-        // Already on an account (for example after a reinstall): skip straight to the map.
+        // Already shared (for example after a reinstall): skip straight to the map.
         lifecycleScope.launch {
-            FleetRepository.ownerId.first { it != null }
+            kotlinx.coroutines.flow.combine(FleetRepository.ownerId, FleetRepository.followers) { o, f -> o != null || !f.isNullOrEmpty() }
+                .first { it }
             screenManager.pop()
         }
     }

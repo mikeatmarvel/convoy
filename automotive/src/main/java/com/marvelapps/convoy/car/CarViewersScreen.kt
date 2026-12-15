@@ -22,7 +22,8 @@ class CarViewersScreen(carContext: CarContext) : Screen(carContext) {
 
     init {
         lifecycleScope.launch {
-            combine(FleetRepository.viewers, FleetRepository.convoys) { a, b -> a to b }.collect { invalidate() }
+            combine(FleetRepository.viewers, FleetRepository.convoys, FleetRepository.followers) { a, b, c -> Triple(a, b, c) }
+                .collect { invalidate() }
         }
     }
 
@@ -35,9 +36,22 @@ class CarViewersScreen(carContext: CarContext) : Screen(carContext) {
         if (viewers == null) return builder.setLoading(true).build()
 
         val list = ItemList.Builder()
-        // Every convoy the owner is in, plus any the car is in that the owner's list doesn't show yet.
-        val ids = (convoys.keys + viewers.keys).distinct().sortedBy { (convoys[it] ?: viewers[it]?.name ?: "").lowercase() }
-        if (ids.isEmpty()) list.setNoItemsMessage(carContext.getString(R.string.viewers_no_convoys))
+        // People and cars that scanned or typed this car's code. Switch one off to stop sharing with them.
+        for (f in FleetRepository.followers.value.orEmpty()) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(f.name)
+                    .addText(carContext.getString(if (f.isCar) R.string.follower_car else R.string.follower_person))
+                    .setToggle(Toggle.Builder { on -> if (!on) FleetRepository.removeFollower(f.id) }.setChecked(true).build())
+                    .build()
+            )
+        }
+        // Convoys: only a car with an owner is shared through the owner's convoys.
+        val ids = if (FleetRepository.ownerId.value == null) emptyList()
+        else (convoys.keys + viewers.keys).distinct().sortedBy { (convoys[it] ?: viewers[it]?.name ?: "").lowercase() }
+        if (ids.isEmpty() && FleetRepository.followers.value.isNullOrEmpty()) {
+            list.setNoItemsMessage(carContext.getString(R.string.viewers_none_yet))
+        }
         for (id in ids) {
             val inIt = viewers.containsKey(id)
             val people = viewers[id]?.people.orEmpty()

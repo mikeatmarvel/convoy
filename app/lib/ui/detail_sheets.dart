@@ -81,15 +81,36 @@ Future<void> showCarSheet(BuildContext context, {required Pin car, VoidCallback?
                 value: sharing,
                 onChanged: (on) => _run(ctx, () => s.setHiddenFrom(car.id, !on)),
               ),
-              ListTile(
-                leading: Icon(Icons.visibility_off_outlined, color: danger),
-                title: Text('Remove from my list', style: TextStyle(color: danger)),
-                subtitle: const Text('Only changes what you see'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _run(context, () => s.setCarMuted(car.id, true));
-                },
-              ),
+              if (s.isFollowed(car.id) && car.ownerName == null)
+                ListTile(
+                  leading: const Icon(Icons.key_outlined),
+                  title: const Text('This is my car'),
+                  subtitle: const Text('Name it, color it, share it with your convoys'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _run(context, () => s.ownCar(car.id));
+                  },
+                ),
+              if (s.isFollowed(car.id))
+                ListTile(
+                  leading: Icon(Icons.visibility_off_outlined, color: danger),
+                  title: Text('Stop following', style: TextStyle(color: danger)),
+                  subtitle: const Text('It leaves your map. Scan its code again to get it back'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _run(context, () => s.unfollowCar(car.id));
+                  },
+                )
+              else
+                ListTile(
+                  leading: Icon(Icons.visibility_off_outlined, color: danger),
+                  title: Text('Remove from my list', style: TextStyle(color: danger)),
+                  subtitle: const Text('Only changes what you see'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _run(context, () => s.setCarMuted(car.id, true));
+                  },
+                ),
             ],
             if (car.isMine) ...[
               ListTile(

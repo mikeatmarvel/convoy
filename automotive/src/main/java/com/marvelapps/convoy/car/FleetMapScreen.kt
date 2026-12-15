@@ -85,6 +85,9 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
                     FleetRepository.ownerId.collect { maybeInvalidate() }
                 }
                 launch {
+                    FleetRepository.followers.collect { maybeInvalidate() }
+                }
+                launch {
                     // Keep "Parked · 5 min ago" honest.
                     while (isActive) {
                         delay(30_000)
@@ -118,7 +121,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun signature(): String {
         val now = System.currentTimeMillis()
-        return "${FleetRepository.ownerId.value != null}:${LocationConsent.nextStep(carContext)}:" +
+        return "${FleetRepository.isSetUp()}:${LocationConsent.nextStep(carContext)}:" +
             "${FleetRepository.selectedConvoy.value}:${FleetRepository.convoys.value}|" +
             vehicles.joinToString("|") { "${it.id}:${it.name}:${it.color}:${it.status(now, "")}" }
     }
@@ -165,7 +168,7 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         // Not on an account yet: the one thing to do is add the car.
-        val onAccount = FleetRepository.ownerId.value != null
+        val onAccount = FleetRepository.isSetUp()
         if (!hidden && !onAccount) {
             list.addItem(
                 Row.Builder()
@@ -251,11 +254,11 @@ class FleetMapScreen(carContext: CarContext) : Screen(carContext) {
             .addAction(
                 Action.Builder()
                     // Not added yet: + adds this car. Added: a gear for this car's settings.
-                    .setIcon(icon(if (FleetRepository.ownerId.value == null) R.drawable.ic_add else R.drawable.ic_settings))
+                    .setIcon(icon(if (!FleetRepository.isSetUp()) R.drawable.ic_add else R.drawable.ic_settings))
                     .setOnClickListener {
                         // Not on an account yet: straight to the QR. Otherwise: share / add another / sold.
                         screenManager.push(
-                            if (FleetRepository.ownerId.value == null) AddVehicleScreen(carContext) else CarMenuScreen(carContext)
+                            if (!FleetRepository.isSetUp()) AddVehicleScreen(carContext) else CarMenuScreen(carContext)
                         )
                     }
                     .build()

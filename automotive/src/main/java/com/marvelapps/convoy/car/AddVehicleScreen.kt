@@ -104,22 +104,25 @@ class AddVehicleScreen(carContext: CarContext, private val mode: Mode = Mode.ADD
     private fun watchClaim(c: String) {
         var seen = false
         var result: String? = null
+        var by: String? = null
         claimSub = FleetRepository.claimRef(c).listen { snap ->
             if (snap.exists()) {
                 seen = true
                 snap.child("result").getValue(String::class.java)?.let { result = it }
+                snap.child("by").getValue(String::class.java)?.let { by = it }
             } else if (seen && c == code && deletingCode != c) {
                 // Say what actually happened, whichever screen the code was shown from.
                 val message = when (result) {
-                    "already" -> R.string.claim_already
-                    "moved" -> R.string.claim_moved
-                    else -> R.string.add_success
+                    "followed" -> carContext.getString(R.string.shared_with, by ?: "them")
+                    "already" -> carContext.getString(R.string.already_shared_with, by ?: "They")
+                    "moved" -> carContext.getString(R.string.claim_moved)
+                    else -> carContext.getString(R.string.add_success)
                 }
                 CarToast.makeText(carContext, message, CarToast.LENGTH_LONG).show()
                 code = null
                 screenManager.pop()
                 // The moment sharing becomes useful: ask for location now, in context.
-                if (result != "already" && LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
+                if (result == "followed" && LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
                     screenManager.push(LocationPermissionScreen(carContext))
                 }
             }

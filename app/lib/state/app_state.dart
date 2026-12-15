@@ -267,6 +267,15 @@ class AppState extends ChangeNotifier {
     return res['inviteCode'] as String;
   }
 
+  /// Cars I follow (scanned their code), from visibleTo.
+  bool isFollowed(String carId) => _visibleMeta[carId]?['followed'] == true;
+
+  /// Stop seeing a car I follow.
+  Future<void> unfollowCar(String carId) => _call('unfollowCar', {'carId': carId});
+
+  /// Become the owner of a car I follow (only if it has no owner yet).
+  Future<Map> ownCar(String carId) async => Map.from(await _call('ownCar', {'carId': carId}) as Map);
+
   /// A fresh invite code for a convoy. It works for 1 hour; the previous one stops working.
   Future<String> newInvite(String circleId) async {
     final res = await _call('newInvite', {'circleId': circleId});
@@ -316,8 +325,8 @@ class AppState extends ChangeNotifier {
   Future<void> setNotify(String circleId, bool on) =>
       _db.ref('circleMembers/$circleId/$uid/notify').set(on);
 
-  /// Scanning a car's code. The result's `status` says which screen comes next:
-  /// "mine" (pick convoys), "member" (ask the owner), "other" (confirm moving it to me).
+  /// Scanning a car's code shares the car with me: the result's `status` is "following".
+  /// (Owning it is a separate, optional step: [ownCar].)
   /// [ensureCircle]: if the person has no convoy yet, the server starts "Family".
   Future<Map> claimCar(String code, {String? name, bool ensureCircle = false, bool confirmMove = false}) async {
     final res = (await _call('claimCar', {

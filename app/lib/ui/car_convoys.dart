@@ -59,7 +59,7 @@ class CarScanFlow extends StatefulWidget {
   State<CarScanFlow> createState() => _CarScanFlowState();
 }
 
-enum _Stage { working, pick, already, ask, move, failed }
+enum _Stage { working, following, pick, already, ask, move, failed }
 
 class _CarScanFlowState extends State<CarScanFlow> {
   _Stage _stage = _Stage.working;
@@ -80,6 +80,7 @@ class _CarScanFlowState extends State<CarScanFlow> {
       setState(() {
         _res = res;
         _stage = switch (res['status']) {
+          'following' => _Stage.following,
           'member' => _Stage.ask,
           'other' => _Stage.move,
           _ when res['isNew'] == false && res['movedFromAnotherAccount'] != true => _Stage.already,
@@ -98,6 +99,25 @@ class _CarScanFlowState extends State<CarScanFlow> {
     } catch (_) {
       setState(() {
         _error = "Couldn't reach Convoy. Check your connection and try again.";
+        _stage = _Stage.failed;
+      });
+    }
+  }
+
+  /// "This is my car": become its owner, then choose which convoys see it.
+  Future<void> _own() async {
+    final carId = _res?['carId'] as String?;
+    if (carId == null) return;
+    setState(() => _stage = _Stage.working);
+    try {
+      final r = await AppState.instance.ownCar(carId);
+      setState(() {
+        _res = {..._res!, 'status': 'mine', 'convoys': r['convoys'], 'owned': true};
+        _stage = _Stage.pick;
+      });
+    } catch (_) {
+      setState(() {
+        _error = "Couldn't make you the owner. Someone else may own this car.";
         _stage = _Stage.failed;
       });
     }
@@ -131,6 +151,19 @@ class _CarScanFlowState extends State<CarScanFlow> {
           initial: ConvoyOption.listFrom(res['convoys']),
           onDone: (_) => widget.onFinished(res),
         ),
+      // Scanning shares the car with you. Owning it is optional.
+      _Stage.following => _Centered(children: [
+          Icon(Icons.check_circle_outline, size: 48, color: c.brand),
+          const SizedBox(height: Space.s4),
+          Text(res['isNew'] == false ? '$carName is already on your map' : '$carName is on your map',
+              style: t.headlineSmall, textAlign: TextAlign.center),
+          const SizedBox(height: Space.s2),
+          Text('You see where it is. Nobody owns it through you.', style: t.bodyMedium, textAlign: TextAlign.center),
+          const SizedBox(height: Space.s6),
+          FilledButton(onPressed: () => widget.onFinished(res), child: const Text('Done')),
+          if (res['owned'] != true)
+            TextButton(onPressed: _own, child: const Text('This is my car')),
+        ]),
       _Stage.already => _Centered(children: [
           Icon(Icons.check_circle_outline, size: 48, color: c.brand),
           const SizedBox(height: Space.s4),

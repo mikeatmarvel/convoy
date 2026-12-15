@@ -94,6 +94,13 @@ async function recomputeUser(uid) {
       } else add(car, vis[car], c);
     }
   }
+  // Cars this viewer (a person or a car) follows: they scanned or typed the car's code.
+  for (const car of Object.keys((await val(`followedCars/${uid}`)) || {})) {
+    if (vis[car]) { vis[car].followed = true; continue; }
+    const owner = await val(`cars/${car}/owner`);
+    const ownerName = owner && owner !== uid ? await val(`users/${owner}/name`) : null;
+    vis[car] = { t: "c", followed: true, in: {}, ...(ownerName ? { ownerName: String(ownerName).split(" ")[0] } : {}) };
+  }
   // The viewer's own phone is included so their cars can show it. Phones skip their own entry.
   if (selfSharing) vis[uid] = { t: "p", name: selfName || "Me", self: true };
   await db.ref().update({
@@ -115,8 +122,12 @@ async function recomputeCircle(circleId) {
  */
 async function refreshCarViewers(carId) {
   const owner = await val(`cars/${carId}/owner`);
-  if (!owner) { await db.ref(`carViewers/${carId}`).set(null); return; }
   const out = {};
+  // Everyone who follows the car (scanned or typed its code): people and other cars.
+  const followers = (await val(`carFollowers/${carId}`)) || {};
+  if (Object.keys(followers).length) {
+    out._followers = Object.fromEntries(Object.entries(followers).map(([id, f]) => [id, { name: f.name || "Someone", kind: f.kind || "p" }]));
+  }
   for (const c of Object.keys((await val(`carCircles/${carId}`)) || {})) {
     const [circle, members] = await Promise.all([val(`circles/${c}`), val(`circleMembers/${c}`)]);
     if (!circle) continue;
@@ -322,12 +333,104 @@ async function pushTo(uid, title, body, data = {}) {
   await admin.messaging().sendEachForMulticast({ tokens, notification: { title, body }, data }).catch(() => {});
 }
 
+// ---------------------------------------------------------------------------------------------
+// Following. A car with Convoy has its own ID and GPS from the moment it starts; it needs no owner.
+// Scanning its QR (or typing its code) shares the car with whoever did it: a person's phone or
+// another car. The car lists its followers and can remove any of them.
+
+async function followCar(carId, viewerId, viewerName, kind) {
+  const already = !!(await val(`carFollowers/${carId}/${viewerId}`));
+  await db.ref().update({
+    [`carFollowers/${carId}/${viewerId}`]: { name: viewerName, kind, at: TS },
+    [`followedCars/${viewerId}/${carId}`]: true,
+  });
+  await recomputeUser(viewerId);
+  return !already;
+}
+
+async function unfollowCar(carId, viewerId) {
+  await db.ref().update({
+    [`carFollowers/${carId}/${viewerId}`]: null,
+    [`followedCars/${viewerId}/${carId}`]: null,
+  });
+  await recomputeUser(viewerId);
+}
+
+/** Reads a car's pairing code. Returns the claim or throws the phone-facing error. */
+async function readClaim(code) {
+  const claimRef = db.ref(`claims/${code}`);
+  const claim = (await claimRef.get()).val();
+  if (!claim) throw new HttpsError("not-found", "Code not found. Tap + on the car for a new one.");
+  if (!claim.carId || Date.now() - claim.createdAt > CODE_TTL_MS) {
+    await claimRef.remove();
+    throw new HttpsError("deadline-exceeded", "That code expired. Tap + on the car for a new one.");
+  }
+  return claim;
+}
+
+// Scanning a car's QR on a phone: the car is shared with this person. Nobody becomes its owner.
+exports.claimCar = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const code = String((req.data && req.data.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length !== 8) throw new HttpsError("invalid-argument", "That code doesn't look right.");
+  const claim = await readClaim(code);
+  const carId = claim.carId;
+  const me = String((await val(`users/${uid}/name`)) || "Someone").split(" ")[0];
+  const isNew = await followCar(carId, uid, me, "p");
+  // A car seen for the first time takes the name it sent with its code.
+  const name = (await val(`cars/${carId}/name`)) || cleanName(claim.name) || "Car";
+  if (!(await val(`cars/${carId}/name`))) await db.ref(`cars/${carId}/name`).set(name);
+  await db.ref(`claims/${code}`).update({ result: isNew ? "followed" : "already", by: me });
+  await db.ref(`claims/${code}`).remove(); // the car listens for this delete as its "done" signal
+  await refreshCarViewers(carId);
+  return { status: "following", carId, name, isNew, owned: !!(await val(`cars/${carId}/owner`)) };
+});
+
+// "Stop following" on the phone.
+exports.unfollowCar = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  await unfollowCar(carId, uid);
+  await refreshCarViewers(carId);
+  return { ok: true };
+});
+
+// The car removes a follower from its own screen.
+exports.onCarRemoveFollower = onValueWritten("/carFollowerRemove/{carId}/{viewerId}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const { carId, viewerId } = event.params;
+  await db.ref(`carFollowerRemove/${carId}/${viewerId}`).remove();
+  await unfollowCar(carId, viewerId);
+  await refreshCarViewers(carId);
+});
+
+// Optional ownership: a follower says "This is my car" to name it, pick its color, share it with
+// their convoys and remove it when it's sold. Only a car with no owner can be taken this way.
+exports.ownCar = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  if (!(await val(`carFollowers/${carId}/${uid}`))) throw new HttpsError("permission-denied", "Scan the car first.");
+  const owner = await val(`cars/${carId}/owner`);
+  if (owner && owner !== uid) throw new HttpsError("failed-precondition", "This car already has an owner.");
+  if (!owner) {
+    await db.ref().update({
+      [`cars/${carId}/owner`]: uid,
+      [`cars/${carId}/addedAt`]: TS,
+      [`owners/${uid}/cars/${carId}`]: true,
+    });
+  }
+  await recomputeUser(uid);
+  await refreshCarViewers(carId);
+  return { ok: true, carId, convoys: await convoysForCar(uid, carId) };
+});
+
+// (Previous flow, kept for reference: scanning used to make you the owner.)
 // Scanning a car's QR. Three outcomes, each with its own screen on the phone:
 //   status "mine"        – the car is (now) on your account → "Who can see this car?"
 //   status "member"      – it's on the account of someone in one of your convoys → ask them to share it
 //   status "other"       – it's on a stranger's account → explicit "Move to my account?" (confirmMove)
 // A car is never moved off someone's account without that confirmation, and they're told when it is.
-exports.claimCar = onCall(async (req) => {
+exports.claimCarOwnership = onCall(async (req) => {
   const uid = requirePhoneUser(req);
   const data = req.data || {};
   const code = String(data.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -558,8 +661,6 @@ exports.onCarAddRequest = onValueWritten("/carAddRequest/{carId}", async (event)
   const answer = async (result, name = null) =>
     db.ref().update({ [`carAddRequest/${carId}`]: null, [`carAddResult/${carId}`]: { result, name, ts: TS } });
 
-  const owner = await val(`cars/${carId}/owner`);
-  if (!owner) return answer("not_added");
   const claim = code.length === 8 ? await val(`claims/${code}`) : null;
   if (!claim || !claim.carId) return answer("not_found");
   if (Date.now() - claim.createdAt > CODE_TTL_MS) {
@@ -568,27 +669,16 @@ exports.onCarAddRequest = onValueWritten("/carAddRequest/{carId}", async (event)
   }
   const other = claim.carId;
   if (other === carId) return answer("self");
-  const otherOwner = await val(`cars/${other}/owner`);
-  const name = (await val(`cars/${other}/name`)) || cleanName(claim.name) || "Car";
-  if (otherOwner && otherOwner !== owner) return answer("other_account", name);
-
-  const updates = {};
-  if (!otherOwner) {
-    updates[`cars/${other}/owner`] = owner;
-    updates[`cars/${other}/name`] = name;
-    updates[`cars/${other}/addedAt`] = TS;
-    updates[`owners/${owner}/cars/${other}`] = true;
-  }
-  // Same convoys as this car, so the two cars (and everyone there) see each other.
-  for (const c of Object.keys((await val(`carCircles/${carId}`)) || {})) {
-    updates[`circleCars/${c}/${other}`] = { addedBy: owner };
-    updates[`carCircles/${other}/${c}`] = true;
-  }
-  await db.ref(`claims/${code}/result`).set(otherOwner ? "already" : "added"); // the other car's screen
-  updates[`claims/${code}`] = null;
-  await db.ref().update(updates);
-  await answer(otherOwner ? "already" : "added", name);
-  if (!otherOwner) await pushTo(owner, "Convoy", `${name} was added to your account from your car.`);
+  const myName = (await val(`cars/${carId}/name`)) || "Car";
+  const otherName = (await val(`cars/${other}/name`)) || cleanName(claim.name) || "Car";
+  if (!(await val(`cars/${other}/name`))) await db.ref(`cars/${other}/name`).set(otherName);
+  // The two cars share with each other.
+  const isNew = await followCar(other, carId, myName, "c");
+  await followCar(carId, other, otherName, "c");
+  await db.ref(`claims/${code}`).update({ result: isNew ? "followed" : "already", by: myName });
+  await db.ref(`claims/${code}`).remove();
+  await Promise.all([refreshCarViewers(carId), refreshCarViewers(other)]);
+  await answer(isNew ? "added" : "already", otherName);
 });
 
 // ---------------------------------------------------------------------------------------------
