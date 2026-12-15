@@ -11,6 +11,7 @@ import androidx.car.app.validation.HostValidator
 import com.marvelapps.convoy.ConvoyApp
 import com.marvelapps.convoy.data.FleetRepository
 import com.marvelapps.convoy.location.LocationShareService
+import kotlinx.coroutines.launch
 
 class ConvoyCarAppService : CarAppService() {
 
@@ -33,7 +34,9 @@ class ConvoySession : Session() {
     private var mapScreen: FleetMapScreen? = null
 
     override fun onCreateScreen(intent: Intent): Screen {
-        FleetRepository.start((carContext.applicationContext as ConvoyApp).appScope)
+        val scope = (carContext.applicationContext as ConvoyApp).appScope
+        FleetRepository.start(scope)
+        scope.launch { FleetRepository.reportModel(scope, CarModel.fetch(carContext)) }
         val map = FleetMapScreen(carContext).also { mapScreen = it }
         // Already allowed: start sharing. Not allowed: no prompt on launch; we ask when the car is
         // added to an account, and the map offers a quiet row meanwhile.

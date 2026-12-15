@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -128,7 +130,9 @@ object FleetRepository {
         ownerCarIds = emptySet()
         circleCarIds = emptySet()
         if (owner == null) {
-            syncPeople(emptyMap(), emptySet())
+            lastPeople = emptyMap()
+            lastOwnerPhones = emptySet()
+            syncPeople(lastPeople, lastOwnerPhones)
             refreshCars()
             return
         }
@@ -176,10 +180,16 @@ object FleetRepository {
     private var lastPeople: Map<String, String> = emptyMap()
     private var lastOwnerPhones: Set<String> = emptySet()
     private var hiddenFromThisCar: Set<String> = emptySet()
+    private var followerPeople: Map<String, String> = emptyMap()
 
     /** Cars this car follows (their codes were typed here, or they typed this car's): visibleTo/{self}. */
     private fun watchFollowed(self: String) {
         db.getReference("visibleTo/$self").listen { snap ->
+            // Followers who turned on "Show me on this car".
+            followerPeople = snap.children.filter { it.child("t").getValue(String::class.java) == "p" }
+                .mapNotNull { p -> p.key?.let { it to (p.child("name").getValue(String::class.java) ?: "Someone") } }
+                .toMap() - self
+            syncPeople(lastPeople, lastOwnerPhones)
             followedCarIds = snap.children.filter { it.child("t").getValue(String::class.java) == "c" }.mapNotNull { c ->
                 c.key?.also { id ->
                     val ownerName = c.child("ownerName").getValue(String::class.java)
@@ -187,6 +197,17 @@ object FleetRepository {
                 }
             }.toSet() - self
             refreshCars()
+        }
+    }
+
+    /**
+     * Tells the server this car's model ("2026 Nissan Rogue", or "" if the car won't say). The first
+     * time, the server gives the car a unique name from it, like "Nissan Rogue Falcon".
+     */
+    fun reportModel(scope: CoroutineScope, model: String?) {
+        scope.launch {
+            val id = thisCarId.filterNotNull().first()
+            db.getReference("cars/$id/model").setValue((model ?: "").take(60))
         }
     }
 
@@ -327,7 +348,7 @@ object FleetRepository {
     }
 
     private fun syncPeople(allPeople: Map<String, String>, ownerPhones: Set<String>) {
-        val people = allPeople - hiddenFromThisCar
+        val people = (followerPeople + allPeople) - hiddenFromThisCar
         (personSubs.keys - people.keys).forEach { gone ->
             personSubs.remove(gone)?.remove()
             _vehicles.update { it - gone }

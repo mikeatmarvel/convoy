@@ -96,10 +96,17 @@ async function recomputeUser(uid) {
   }
   // Cars this viewer (a person or a car) follows: they scanned or typed the car's code.
   for (const car of Object.keys((await val(`followedCars/${uid}`)) || {})) {
-    if (vis[car]) { vis[car].followed = true; continue; }
+    const showOnCar = !!(await val(`carFollowers/${car}/${uid}/showOnCar`));
+    if (vis[car]) { vis[car].followed = true; if (showOnCar) vis[car].showOnCar = true; continue; }
     const owner = await val(`cars/${car}/owner`);
     const ownerName = owner && owner !== uid ? await val(`users/${owner}/name`) : null;
-    vis[car] = { t: "c", followed: true, in: {}, ...(ownerName ? { ownerName: String(ownerName).split(" ")[0] } : {}) };
+    vis[car] = { t: "c", followed: true, in: {}, ...(showOnCar ? { showOnCar: true } : {}), ...(ownerName ? { ownerName: String(ownerName).split(" ")[0] } : {}) };
+  }
+  // A car shows the people who follow it and turned on "Show me on this car".
+  for (const [f, info] of Object.entries((await val(`carFollowers/${uid}`)) || {})) {
+    if (!info || !info.showOnCar || info.kind === "c" || vis[f]) continue;
+    if (await hiddenBy(f)) continue;
+    vis[f] = { t: "p", name: info.name || "Someone", follower: true, in: {} };
   }
   // The viewer's own phone is included so their cars can show it. Phones skip their own entry.
   if (selfSharing) vis[uid] = { t: "p", name: selfName || "Me", self: true };
@@ -353,7 +360,7 @@ async function unfollowCar(carId, viewerId) {
     [`carFollowers/${carId}/${viewerId}`]: null,
     [`followedCars/${viewerId}/${carId}`]: null,
   });
-  await recomputeUser(viewerId);
+  await Promise.all([recomputeUser(viewerId), recomputeUser(carId)]);
 }
 
 /** Reads a car's pairing code. Returns the claim or throws the phone-facing error. */
@@ -393,6 +400,52 @@ exports.unfollowCar = onCall(async (req) => {
   await unfollowCar(carId, uid);
   await refreshCarViewers(carId);
   return { ok: true };
+});
+
+// "Show me on this car": a follower lets the car show their location too. Off by default.
+exports.setShowOnCar = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const carId = String((req.data && req.data.carId) || "");
+  const on = !!(req.data && req.data.on);
+  if (!(await val(`carFollowers/${carId}/${uid}`))) throw new HttpsError("not-found", "You don't follow this car.");
+  await db.ref(`carFollowers/${carId}/${uid}/showOnCar`).set(on || null);
+  await Promise.all([recomputeUser(carId), recomputeUser(uid)]);
+  return { ok: true, on };
+});
+
+// Every car gets a name of its own the first time it starts: its model plus a word, like
+// "Nissan Rogue Falcon". Names are unique across Convoy, so two Rogues never look alike.
+const NAME_WORDS = ("Falcon Otter Comet Maple Harbor Summit Willow Canyon Aspen Cedar Ember Raven Pebble Juniper " +
+  "Breeze Atlas Nova Orbit Meadow Ridge Sparrow Fox Heron Bison Lynx Marlin Puma Wren Robin Koi Panda Moose Tiger " +
+  "Badger Beacon Harvest Glacier Prairie Lagoon Sierra Delta Tango Echo Jasper Indigo Copper Saffron Cobalt Onyx " +
+  "Pine Birch Spruce Coral Dune Mesa Bayou Thunder Rocket Pilot Scout Ranger Voyager").split(" ");
+const GENERIC_NAMES = new Set(["", "car", "my car"]);
+
+async function reserveName(base) {
+  const start = Math.floor(Math.random() * NAME_WORDS.length);
+  for (let n = 0; n < 6; n++) {
+    for (let i = 0; i < NAME_WORDS.length; i++) {
+      const word = NAME_WORDS[(start + i) % NAME_WORDS.length] + (n ? ` ${n + 1}` : "");
+      const name = `${base} ${word}`.slice(0, 40);
+      const key = name.toLowerCase().replace(/[.#$\[\]\/]/g, "_");
+      const r = await db.ref(`carNameIndex/${key}`).transaction((cur) => (cur ? undefined : true));
+      if (r.committed) return name;
+    }
+  }
+  return `${base} ${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
+
+exports.onCarModel = onValueWritten("/cars/{carId}/model", async (event) => {
+  if (!event.data.after.exists()) return;
+  const { carId } = event.params;
+  const current = await val(`cars/${carId}/name`);
+  if (current && !GENERIC_NAMES.has(String(current).trim().toLowerCase())) return;
+  // "2026 Nissan Rogue" → "Nissan Rogue"; nothing reported → "Car".
+  const model = String(event.data.after.val() || "").replace(/^\s*\d{4}\s+/, "").trim().slice(0, 28);
+  const name = await reserveName(model || "Car");
+  const done = await db.ref(`cars/${carId}/name`).transaction((cur) =>
+    cur && !GENERIC_NAMES.has(String(cur).trim().toLowerCase()) ? undefined : name);
+  if (done.committed) await refreshCarViewers(carId);
 });
 
 // The car removes a follower from its own screen.

@@ -73,8 +73,16 @@ Future<void> showCarSheet(BuildContext context, {required Pin car, VoidCallback?
                   onShowOnMap();
                 },
               ),
-            if (!car.isMine) ...[
+            if (!car.isMine && s.isFollowed(car.id) && !s.inConvoyWithCar(car.id))
               SwitchListTile(
+                secondary: Icon(s.showsMeOnCar(car.id) ? Icons.location_on_outlined : Icons.location_off_outlined),
+                title: const Text('Show me on this car'),
+                subtitle: Text(s.showsMeOnCar(car.id) ? 'You show up on its screen' : "You don't show up on its screen"),
+                value: s.showsMeOnCar(car.id),
+                onChanged: (on) => _run(ctx, () => s.setShowOnCar(car.id, on)),
+              ),
+            if (!car.isMine) ...[
+              if (!s.isFollowed(car.id) || s.inConvoyWithCar(car.id)) SwitchListTile(
                 secondary: Icon(sharing ? Icons.location_on_outlined : Icons.location_off_outlined),
                 title: const Text('Share my location with this car'),
                 subtitle: Text(sharing ? 'You show up on its screen' : "You don't show up on its screen"),

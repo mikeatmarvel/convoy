@@ -270,6 +270,18 @@ class AppState extends ChangeNotifier {
   /// Cars I follow (scanned their code), from visibleTo.
   bool isFollowed(String carId) => _visibleMeta[carId]?['followed'] == true;
 
+  /// A car I follow also shows me on its screen ("Show me on this car"). Off by default.
+  bool showsMeOnCar(String carId) => _visibleMeta[carId]?['showOnCar'] == true;
+
+  /// Am I in a convoy with this car (not just following it)?
+  bool inConvoyWithCar(String carId) => ((_visibleMeta[carId]?['in'] as Map?) ?? {}).isNotEmpty;
+
+  Future<void> setShowOnCar(String carId, bool on) async {
+    (_visibleMeta[carId] ??= {})['showOnCar'] = on; // show the change right away
+    notifyListeners();
+    await _call('setShowOnCar', {'carId': carId, 'on': on});
+  }
+
   /// Stop seeing a car I follow.
   Future<void> unfollowCar(String carId) => _call('unfollowCar', {'carId': carId});
 

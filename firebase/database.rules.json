@@ -32,6 +32,11 @@
           ".write": "auth != null && (auth.uid === $carId || root.child('cars').child($carId).child('owner').val() === auth.uid)",
           ".validate": "newData.isString() && newData.val().matches(/^#[0-9A-F]{6}$/)",
           ".read": "auth != null && (root.child('visibleTo').child(auth.uid).child($carId).exists() || (root.child('cars').child(auth.uid).child('owner').exists() && root.child('visibleTo').child(root.child('cars').child(auth.uid).child('owner').val()).child($carId).exists()))"
+        },
+        "model": {
+          ".read": "auth != null && (root.child('visibleTo').child(auth.uid).child($carId).exists() || (root.child('cars').child(auth.uid).child('owner').exists() && root.child('visibleTo').child(root.child('cars').child(auth.uid).child('owner').val()).child($carId).exists()))",
+          ".write": "auth != null && auth.uid === $carId",
+          ".validate": "newData.isString() && newData.val().length <= 60"
         }
       }
     },
@@ -264,7 +269,10 @@
     "carFollowers": {
       "$carId": {
         ".read": "auth != null && (auth.uid === $carId || root.child('cars').child($carId).child('owner').val() === auth.uid)",
-        ".write": false
+        ".write": false,
+        "$viewer": {
+          ".read": "auth != null && auth.uid === $viewer"
+        }
       }
     },
     "followedCars": {
