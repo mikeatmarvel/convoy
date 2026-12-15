@@ -129,7 +129,7 @@ class _HomePageState extends State<HomePage> {
               title: Text('Invite to ${circle.name}'),
               onTap: () {
                 Navigator.pop(ctx);
-                showInviteCode(context, circle.name, circle.inviteCode);
+                showFreshInvite(context, circle.id, circle.name);
               },
             ),
           if (circle != null)

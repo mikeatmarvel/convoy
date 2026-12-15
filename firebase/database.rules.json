@@ -247,6 +247,18 @@
         ".write": "auth != null && root.child('cars').child($carId).child('owner').val() === auth.uid",
         ".validate": "newData.hasChildren(['lat','lng','ts']) && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 300000"
       }
+    },
+    "carAddRequest": {
+      "$carId": {
+        ".write": "auth != null && auth.uid === $carId && root.child('cars').child($carId).child('owner').exists()",
+        ".validate": "newData.hasChildren(['code']) && newData.child('code').isString() && newData.child('code').val().length <= 16"
+      }
+    },
+    "carAddResult": {
+      "$carId": {
+        ".read": "auth != null && auth.uid === $carId",
+        ".write": "auth != null && auth.uid === $carId && !newData.exists()"
+      }
     }
   }
 }

@@ -11,7 +11,7 @@
     <string name="add_scan_title">Scan with your phone</string>
     <string name="add_scan_text">Sign in with your number. That\'s it.</string>
     <string name="add_manual_title">No camera? Go to %1$s/c</string>
-    <string name="add_manual_text">Code %1$s</string>
+    <string name="add_manual_text">Code %1$s · or type it in your other car</string>
 
     <!-- + menu once the car is on an account. The car never decides; the phone does. -->
     <string name="menu_share_title">Who can see this car</string>
@@ -102,4 +102,17 @@
     <string name="preset_food">Let\'s stop for food</string>
     <string name="preset_slow_down">Slow down, I\'m falling behind</string>
     <string name="preset_all_good">All good here</string>
+    <string name="addcode_menu_title">Add another car</string>
+    <string name="addcode_menu_text">Open Convoy in that car and tap +</string>
+    <string name="addcode_how_title">Open Convoy in the other car and tap +</string>
+    <string name="addcode_how_text">Type the code shown under its QR. Both cars will see each other.</string>
+    <string name="addcode_hint">Code, like ABCD-1234</string>
+    <string name="addcode_add">Add car %1$s</string>
+    <string name="addcode_adding">Adding %1$s…</string>
+    <string name="addcode_added">%1$s added</string>
+    <string name="addcode_already">%1$s is already on your account</string>
+    <string name="addcode_expired">That code expired. Tap + on the other car for a new one.</string>
+    <string name="addcode_self">That\'s this car\'s code. Enter the other car\'s code.</string>
+    <string name="addcode_other">That car is on someone else\'s account. Add it from your phone.</string>
+    <string name="addcode_not_found">Code not found. Check it and try again.</string>
 </resources>

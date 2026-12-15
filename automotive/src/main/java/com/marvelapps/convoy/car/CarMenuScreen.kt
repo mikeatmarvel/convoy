@@ -7,6 +7,7 @@ import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.model.Toggle
@@ -37,6 +38,15 @@ class CarMenuScreen(carContext: CarContext) : Screen(carContext) {
                     .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(CarViewersScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.addcode_menu_title))
+                    .addText(carContext.getString(R.string.addcode_menu_text))
+                    .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener(ParkedOnlyOnClickListener.create { screenManager.push(AddByCodeScreen(carContext)) })
                     .build()
             )
             .addItem(

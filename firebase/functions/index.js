@@ -20,7 +20,8 @@ admin.initializeApp();
 const db = admin.database();
 const TS = admin.database.ServerValue.TIMESTAMP;
 
-const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_TTL_MS = 10 * 60 * 1000;   // a car's pairing QR / code
+const INVITE_TTL_MS = 60 * 60 * 1000;  // a convoy invite code
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 // ---------------------------------------------------------------------------------------------
@@ -167,24 +168,41 @@ exports.setProfile = onCall(async (req) => {
   return { name };
 });
 
+/** A fresh invite code for a convoy, good for INVITE_TTL_MS. The convoy's previous code stops working. */
+async function newInviteCode(circleId) {
+  let code = null;
+  for (let i = 0; i < 10 && !code; i++) {
+    const c = randomCode(6);
+    const res = await db.ref(`invites/${c}`).transaction((cur) => (cur === null ? { circleId, createdAt: Date.now() } : undefined));
+    if (res.committed) code = c;
+  }
+  if (!code) throw new HttpsError("internal", "Try again.");
+  const old = await val(`circles/${circleId}/inviteCode`);
+  const updates = { [`circles/${circleId}/inviteCode`]: code, [`circles/${circleId}/inviteCreatedAt`]: TS };
+  if (old && old !== code) updates[`invites/${old}`] = null;
+  await db.ref().update(updates);
+  return code;
+}
+
 async function newCircle(uid, name, sharing) {
   const me = (await val(`users/${uid}/name`)) || "Me";
   const circleId = db.ref("circles").push().key;
-  let code;
-  for (let i = 0; i < 10; i++) {
-    code = randomCode(6);
-    const res = await db.ref(`invites/${code}`).transaction((cur) => (cur === null ? circleId : undefined));
-    if (res.committed) break;
-    code = null;
-  }
-  if (!code) throw new HttpsError("internal", "Try again.");
   await db.ref().update({
-    [`circles/${circleId}`]: { name, inviteCode: code, createdBy: uid, createdAt: TS },
+    [`circles/${circleId}`]: { name, createdBy: uid, createdAt: TS },
     [`circleMembers/${circleId}/${uid}`]: { name: me, role: "admin", sharing: !!sharing, notify: true, joinedAt: TS },
     [`userCircles/${uid}/${circleId}`]: true,
   });
+  const code = await newInviteCode(circleId);
   return { circleId, inviteCode: code };
 }
+
+// Any member can make a new invite code. Codes work for 1 hour.
+exports.newInvite = onCall(async (req) => {
+  const uid = requirePhoneUser(req);
+  const circleId = String((req.data && req.data.circleId) || "");
+  await requireMember(circleId, uid);
+  return { inviteCode: await newInviteCode(circleId), expiresInMs: INVITE_TTL_MS };
+});
 
 exports.createCircle = onCall(async (req) => {
   const uid = requirePhoneUser(req);
@@ -195,8 +213,13 @@ exports.createCircle = onCall(async (req) => {
 exports.joinCircle = onCall(async (req) => {
   const uid = requirePhoneUser(req);
   const code = String((req.data && req.data.code) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const circleId = await val(`invites/${code}`);
-  if (!circleId) throw new HttpsError("not-found", "Invite code not found.");
+  const invite = await val(`invites/${code}`);
+  // Old-style codes (a bare convoy id) never expired; they're no longer accepted.
+  if (!invite || typeof invite !== "object") throw new HttpsError("not-found", "Invite code not found.");
+  if (Date.now() - (invite.createdAt || 0) > INVITE_TTL_MS) {
+    throw new HttpsError("deadline-exceeded", "That invite code expired. Ask for a new one; codes work for 1 hour.");
+  }
+  const circleId = invite.circleId;
   const existing = await val(`circleMembers/${circleId}/${uid}`);
   if (!existing) {
     const me = (await val(`users/${uid}/name`)) || "Member";
@@ -524,6 +547,51 @@ async function detachCar(carId, owner, updates) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// A car adds another car. Cars can't scan, so the driver types the other car's code (shown under
+// its QR). The new car joins the same account and the same convoys as this car, so the two cars
+// see each other. A car on someone else's account can't be taken from a car: that needs a phone.
+
+exports.onCarAddRequest = onValueWritten("/carAddRequest/{carId}", async (event) => {
+  if (!event.data.after.exists()) return;
+  const carId = event.params.carId;
+  const code = String((event.data.after.val() || {}).code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const answer = async (result, name = null) =>
+    db.ref().update({ [`carAddRequest/${carId}`]: null, [`carAddResult/${carId}`]: { result, name, ts: TS } });
+
+  const owner = await val(`cars/${carId}/owner`);
+  if (!owner) return answer("not_added");
+  const claim = code.length === 8 ? await val(`claims/${code}`) : null;
+  if (!claim || !claim.carId) return answer("not_found");
+  if (Date.now() - claim.createdAt > CODE_TTL_MS) {
+    await db.ref(`claims/${code}`).remove();
+    return answer("expired");
+  }
+  const other = claim.carId;
+  if (other === carId) return answer("self");
+  const otherOwner = await val(`cars/${other}/owner`);
+  const name = (await val(`cars/${other}/name`)) || cleanName(claim.name) || "Car";
+  if (otherOwner && otherOwner !== owner) return answer("other_account", name);
+
+  const updates = {};
+  if (!otherOwner) {
+    updates[`cars/${other}/owner`] = owner;
+    updates[`cars/${other}/name`] = name;
+    updates[`cars/${other}/addedAt`] = TS;
+    updates[`owners/${owner}/cars/${other}`] = true;
+  }
+  // Same convoys as this car, so the two cars (and everyone there) see each other.
+  for (const c of Object.keys((await val(`carCircles/${carId}`)) || {})) {
+    updates[`circleCars/${c}/${other}`] = { addedBy: owner };
+    updates[`carCircles/${other}/${c}`] = true;
+  }
+  await db.ref(`claims/${code}/result`).set(otherOwner ? "already" : "added"); // the other car's screen
+  updates[`claims/${code}`] = null;
+  await db.ref().update(updates);
+  await answer(otherOwner ? "already" : "added", name);
+  if (!otherOwner) await pushTo(owner, "Convoy", `${name} was added to your account from your car.`);
+});
+
+// ---------------------------------------------------------------------------------------------
 // Where a car's location comes from. The car's own GPS (the Convoy car app's background service)
 // always wins. The owner's phone fills in only as a last resort: when the car hasn't reported for
 // CAR_SILENT_MS (no data plan, no signal), or for a car that can't run Convoy itself
@@ -619,6 +687,12 @@ exports.removeCar = onCall(async (req) => {
 });
 
 exports.expireClaims = onSchedule("every 60 minutes", async () => {
+  const invites = (await val("invites")) || {};
+  const gone = {};
+  for (const [code, inv] of Object.entries(invites)) {
+    if (typeof inv !== "object" || Date.now() - (inv.createdAt || 0) > INVITE_TTL_MS) gone[`invites/${code}`] = null;
+  }
+  if (Object.keys(gone).length) await db.ref().update(gone);
   const old = await db.ref("claims").orderByChild("createdAt").endAt(Date.now() - CODE_TTL_MS).get();
   const updates = {};
   old.forEach((c) => { updates[c.key] = null; });

@@ -246,6 +246,31 @@ object FleetRepository {
         })
     }
 
+    /** Add another car by the code it shows under its QR. The answer arrives on [addResult]. */
+    fun addCarByCode(code: String) {
+        val self = _thisCarId.value ?: return
+        db.getReference("carAddResult/$self").removeValue()
+        db.getReference("carAddRequest/$self").setValue(mapOf("code" to code, "ts" to ServerValue.TIMESTAMP))
+    }
+
+    data class AddResult(val result: String, val name: String?)
+
+    /** Listens once for the server's answer to [addCarByCode], then clears it. */
+    fun watchAddResult(onResult: (AddResult) -> Unit): () -> Unit {
+        val self = _thisCarId.value ?: return {}
+        val ref = db.getReference("carAddResult/$self")
+        val l = object : com.google.firebase.database.ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                val r = s.child("result").getValue(String::class.java) ?: return
+                onResult(AddResult(r, s.child("name").getValue(String::class.java)))
+                ref.removeValue()
+            }
+            override fun onCancelled(e: com.google.firebase.database.DatabaseError) {}
+        }
+        ref.addValueEventListener(l)
+        return { ref.removeEventListener(l) }
+    }
+
     /** "Sold this car?": the server takes it off the owner's account and every map. */
     fun releaseThisCar() {
         val self = _thisCarId.value ?: return

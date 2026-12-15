@@ -267,6 +267,12 @@ class AppState extends ChangeNotifier {
     return res['inviteCode'] as String;
   }
 
+  /// A fresh invite code for a convoy. It works for 1 hour; the previous one stops working.
+  Future<String> newInvite(String circleId) async {
+    final res = await _call('newInvite', {'circleId': circleId});
+    return res['inviteCode'] as String;
+  }
+
   Future<String> joinCircle(String code, {required bool sharing}) async {
     final res = await _call('joinCircle', {'code': code, 'sharing': sharing});
     selectedCircleId = res['circleId'] as String;

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../state/app_state.dart';
 import '../state/models.dart';
@@ -58,15 +57,8 @@ class CirclePage extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.person_add_alt),
               title: const Text('Invite someone'),
-              subtitle: Text('Invite code ${c.inviteCode}'),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: c.inviteCode));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite code copied')));
-                },
-              ),
-              onTap: () => showInviteCode(context, c.name, c.inviteCode),
+              subtitle: const Text('Get a code that works for 1 hour'),
+              onTap: () => showFreshInvite(context, c.id, c.name),
             ),
 
             _Header('Cars in this convoy'),

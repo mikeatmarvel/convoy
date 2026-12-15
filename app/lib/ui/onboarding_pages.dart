@@ -94,7 +94,7 @@ Future<void> showJoinCircleDialog(BuildContext context) async {
     final id = AppState.instance.selectedCircleId;
     if (share && id != null) await AppState.instance.setSharing(id, true);
   } catch (e) {
-    if (context.mounted) _snack(context, "That invite code didn't work.");
+    if (context.mounted) _snack(context, "That invite code didn't work. Codes work for 1 hour, so ask for a new one.");
   }
 }
 
@@ -107,10 +107,22 @@ Future<void> showInviteCode(BuildContext context, String circleName, String code
         const Text('They install Convoy and tap "I have an invite code".'),
         const SizedBox(height: 16),
         SelectableText(code, style: codeStyle(ctx)),
+        const SizedBox(height: 8),
+        Text('Works for 1 hour', style: Theme.of(ctx).textTheme.bodySmall),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
     ),
   );
+}
+
+/// Invite people: always makes a fresh code (good for 1 hour), so an old one is never shown.
+Future<void> showFreshInvite(BuildContext context, String circleId, String circleName) async {
+  try {
+    final code = await AppState.instance.newInvite(circleId);
+    if (context.mounted) await showInviteCode(context, circleName, code);
+  } catch (_) {
+    if (context.mounted) _snack(context, "Couldn't make an invite code. Try again.");
+  }
 }
 
 Future<String?> _prompt(BuildContext context,
