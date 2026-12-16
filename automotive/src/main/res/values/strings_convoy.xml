@@ -149,4 +149,5 @@
     <string name="at_cap">12 hours is the most for one drive</string>
     <string name="until_drive_ends">Until this drive ends</string>
     <string name="sharing_with_text">See who can see you, stop anyone</string>
+    <string name="nobody_sharing">Nobody is sharing with you right now</string>
 </resources>

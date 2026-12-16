@@ -291,7 +291,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         val features = vehicles.filter { it.hasFix }.map { v ->
             Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(v.lng!!, v.lat!!)).apply {
                 addStringProperty("id", v.id)
-                addStringProperty("name", if (v.isThisCar) "This car" else v.name)
+                addStringProperty("name", if (v.isThisCar && v.name.isBlank()) "This car" else v.name)
                 addBooleanProperty("self", v.isThisCar)
                 addBooleanProperty("ownerPhone", v.isOwnerPhone)
                 addBooleanProperty("person", v.isPerson)

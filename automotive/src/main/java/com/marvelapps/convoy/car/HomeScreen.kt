@@ -230,8 +230,9 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         }
         val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
 
-        // Share, or what's left: a 1-hour share adds an hour per tap, right here. Stop is in the top buttons.
-        list.addItem(
+        // While sharing: what's left (a 1-hour share adds an hour per tap). Not sharing: no row, more map;
+        // Share is in the top buttons. Stop is there too.
+        listOfNotNull(
             if (sharingNow && hourShares().isNotEmpty()) Row.Builder()
                 .setTitle(withCount(durationText(now) ?: "", grants.size))
                 .addText(carContext.getString(if (atCap()) R.string.at_cap else R.string.tap_add_hour))
@@ -244,13 +245,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 .setBrowsable(true)
                 .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }
                 .build()
-            else Row.Builder()
-                .setTitle(carContext.getString(R.string.share_row_title))
-                .addText(carContext.getString(R.string.share_row_text))
-                .setBrowsable(true)
-                .setOnClickListener { openShare() }
-                .build()
-        )
+            else null
+        ).forEach { list.addItem(it) }
 
         // Invites waiting for this car's answer.
         ConvoyBackend.invites.value.values.sortedByDescending { it.since }.forEach { inv ->
@@ -281,6 +277,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
+        list.setNoItemsMessage(carContext.getString(R.string.nobody_sharing))
         content.setSingleList(list.build())
         return mapTemplate(content.build(), sharingNow, ready = true)
     }
