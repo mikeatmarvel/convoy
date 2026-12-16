@@ -926,3 +926,7 @@ exports.onCarLocationWrite = onValueWritten("/locations/{carId}", async (event) 
   }
   await checkPlaces(event.params.carId, "c", event.data.after.val());
 });
+
+// ---- New identity, following and sharing backend (see convoy/core.js) ------------------------
+// Runs beside the old convoy functions until the apps move over, then those are removed.
+Object.assign(exports, require("./convoy/wire"));

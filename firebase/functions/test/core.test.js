@@ -1,0 +1,315 @@
+"use strict";
+
+/**
+ * Backend slice: create identity → find → follow → share this drive → view → stop.
+ * Runs against the in-memory database (test/fakeDb.js) with a fake clock.
+ */
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { FakeDb } = require("./fakeDb");
+const { makeCore, LIMITS } = require("../convoy/core");
+const { normalizeHandle } = require("../convoy/handles");
+
+const MIN = 60 * 1000;
+
+function setup() {
+  const db = new FakeDb();
+  const clock = { t: Date.UTC(2026, 11, 15, 12, 0, 0) };
+  let n = 0;
+  const core = makeCore({ db, now: () => clock.t, newId: () => `id${String(++n).padStart(4, "0")}` });
+  return { db, clock, core };
+}
+
+async function car(core, uid, handle, firstName, kind = "aaos") {
+  const { acct } = await core.createAccount(uid, { handle, firstName, lastName: "X", kind });
+  return acct;
+}
+
+/** Three cars: A and B follow each other (connection); C follows A only. */
+async function threeCars() {
+  const env = setup();
+  const { core } = env;
+  const A = await car(core, "uA", "antaranfamily", "Michael");
+  const B = await car(core, "uB", "bobsride", "Bob");
+  const C = await car(core, "uC", "carol.car", "Carol", "iphone");
+  await core.follow("uA", B);
+  await core.follow("uB", A);
+  await core.follow("uC", A);
+  return { ...env, A, B, C };
+}
+
+const publish = (db, acct, sessionId, t, lat = 42.33, lng = -83.05) =>
+  db.ref(`publish/${acct}`).set({ lat, lng, ts: t, sessionId });
+
+// ---- Handles ---------------------------------------------------------------------------------
+
+test("handles are normalized and validated", () => {
+  assert.deepEqual(normalizeHandle("  @Antaran.Family "), { ok: true, handle: "antaran.family" });
+  assert.equal(normalizeHandle("ab").reason, "too-short");
+  assert.equal(normalizeHandle("a".repeat(21)).reason, "too-long");
+  assert.equal(normalizeHandle("bad-name").reason, "characters");
+  assert.equal(normalizeHandle("émile").reason, "characters");
+  assert.equal(normalizeHandle(".lead").reason, "dots");
+  assert.equal(normalizeHandle("trail.").reason, "dots");
+  assert.equal(normalizeHandle("a..b").reason, "dots");
+  assert.equal(normalizeHandle("Convoy").reason, "reserved");
+  assert.equal(normalizeHandle("con_voy").reason, "reserved");
+});
+
+test("two devices racing for the same @name: exactly one wins", async () => {
+  const { core, db } = setup();
+  const results = await Promise.allSettled([
+    core.createAccount("u1", { handle: "@Antaran.Family", firstName: "Michael" }),
+    core.createAccount("u2", { handle: "antaran.family", firstName: "Maria" }),
+  ]);
+  const ok = results.filter((r) => r.status === "fulfilled");
+  const failed = results.filter((r) => r.status === "rejected");
+  assert.equal(ok.length, 1);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].reason.reason, "taken");
+  // The loser's device is left without an account, so it can try another @name.
+  const winner = db.dump("devices/u1") ? "u1" : "u2";
+  const loser = winner === "u1" ? "u2" : "u1";
+  assert.equal(db.dump(`devices/${loser}`), null);
+  assert.equal(db.dump(`devices/${winner}/acct`), ok[0].value.acct);
+  assert.equal(db.dump("handles/antaran,family"), ok[0].value.acct);
+});
+
+test("one device can't make a second account", async () => {
+  const { core } = setup();
+  await core.createAccount("u1", { handle: "first.one", firstName: "M" });
+  await assert.rejects(core.createAccount("u1", { handle: "second.one", firstName: "M" }), { reason: "has-account" });
+  assert.equal((await core.checkHandle("second.one")).available, true);
+});
+
+test("availability check reports taken and invalid names", async () => {
+  const { core } = setup();
+  await car(core, "u1", "antaranfamily", "Michael");
+  assert.deepEqual(await core.checkHandle("@AntaranFamily"), { available: false, handle: "antaranfamily", reason: "taken" });
+  assert.equal((await core.checkHandle("x")).reason, "too-short");
+  assert.equal((await core.checkHandle("newcar")).available, true);
+});
+
+test("the account ID is permanent and separate from the @name; vehicle and last name stay private", async () => {
+  const { core, db } = setup();
+  const r = await core.createAccount("u1", {
+    handle: "antaranfamily", firstName: "Michael", lastName: "Antaran",
+    vehicle: { make: "Nissan", model: "Rogue", year: 2026, source: "car" },
+  });
+  assert.notEqual(r.acct, "antaranfamily");
+  assert.deepEqual(db.dump(`profiles/${r.acct}`), { handle: "antaranfamily", driverFirst: "Michael", followers: 0, following: 0 });
+  assert.equal(db.dump(`vehicle/${r.acct}`).model, "Rogue");
+  assert.equal(db.dump(`drivers/${r.acct}/${r.driverId}`).last, "Antaran");
+});
+
+// ---- Following -------------------------------------------------------------------------------
+
+test("search finds cars by @name prefix, with follow state and no private data", async () => {
+  const { core, A, B } = await threeCars();
+  const res = await core.searchHandle("uC", "@Bo");
+  assert.deepEqual(res.map((r) => r.handle), ["bobsride"]);
+  assert.deepEqual(Object.keys(res[0]).sort(), ["acct", "driverFirst", "followers", "following", "followsYou", "handle"]);
+  assert.equal(res[0].acct, B);
+  const self = await core.searchHandle("uA", "antar");
+  assert.equal(self.length, 0, "you don't find yourself");
+  assert.equal((await core.searchHandle("uC", "a")).length, 0, "one character is too short");
+  assert.ok(A);
+});
+
+test("follow counts and connections", async () => {
+  const { core, db, A, B, C } = await threeCars();
+  assert.equal(db.dump(`profiles/${A}/followers`), 2);
+  assert.equal(db.dump(`profiles/${C}/following`), 1);
+  assert.deepEqual(await core.follow("uC", A), { following: true, connected: false });
+  assert.equal(db.dump(`profiles/${A}/followers`), 2, "following twice counts once");
+  await core.unfollow("uC", A);
+  assert.equal(db.dump(`profiles/${A}/followers`), 1);
+  await assert.rejects(core.follow("uA", A), { reason: "self" });
+  assert.ok(B);
+});
+
+test("blocked pairs can't follow", async () => {
+  const { core, db, A, C } = await threeCars();
+  await db.ref(`blocks/${A}/${C}`).set(1);
+  await assert.rejects(core.follow("uA", C), { reason: "unavailable" });
+  await assert.rejects(core.follow("uC", A), { reason: "unavailable" });
+});
+
+// ---- Sharing ---------------------------------------------------------------------------------
+
+test("mutual following alone shares nothing", async () => {
+  const { db } = await threeCars();
+  assert.equal(db.dump("feeds"), null);
+  assert.equal(db.dump("grants"), null);
+  assert.equal(db.dump("sessions"), null);
+});
+
+test("share this drive reaches only the chosen viewer, in one direction", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  assert.deepEqual(r.results, { [B]: "active" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  const feed = db.dump(`feeds/${B}/${A}`);
+  assert.equal(feed.lat, 42.33);
+  assert.equal(feed.source, "car");
+  assert.equal(feed.driverFirst, "Michael");
+  assert.equal(db.dump(`feeds/${A}`), null, "B is not sharing back");
+  assert.equal(db.dump(`incoming/${B}/${A}`).state, "active");
+  assert.equal(db.dump(`sessions/${A}`).publisher, "uA");
+});
+
+test("a non-connection gets nothing until invitations exist", async () => {
+  const { core, db, C, A } = await threeCars();
+  // C follows A, but A doesn't follow C: not a connection.
+  const r = await core.startShare("uA", { recipients: [C], scope: "drive" });
+  assert.deepEqual(r.results, { [C]: "not-connection" });
+  assert.equal(r.sessionId, null);
+  assert.equal(db.dump(`grants/${A}`), null);
+  assert.equal(db.dump(`sessions/${A}`), null, "no session left running for no one");
+});
+
+test("a viewer added mid-drive sees the latest position straight away", async () => {
+  const { core, db, clock, A, B, C } = await threeCars();
+  await core.follow("uA", C); // A and C now connected
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  await core.startShare("uA", { recipients: [C], scope: "drive" });
+  assert.equal(db.dump(`feeds/${C}/${A}`).lat, 42.33);
+});
+
+test("stop for one viewer removes only their copy; stop all removes everything", async () => {
+  const { core, db, clock, A, B, C } = await threeCars();
+  await core.follow("uA", C);
+  const r = await core.startShare("uA", { recipients: [B, C], scope: "drive" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  assert.ok(db.dump(`feeds/${B}/${A}`) && db.dump(`feeds/${C}/${A}`));
+
+  await core.stopShare("uA", { viewer: B });
+  assert.equal(db.dump(`feeds/${B}/${A}`), null, "the previously shared position is gone too");
+  assert.equal(db.dump(`grants/${A}/${B}`).state, "revoked");
+  assert.ok(db.dump(`feeds/${C}/${A}`));
+
+  // Later positions don't reach B.
+  clock.t += MIN;
+  await publish(db, A, r.sessionId, clock.t, 42.4);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+  assert.equal(db.dump(`feeds/${C}/${A}`).lat, 42.4);
+
+  await core.stopShare("uA", {});
+  assert.equal(db.dump(`feeds/${C}/${A}`), null);
+  assert.equal(db.dump(`publish/${A}`), null);
+  assert.equal(db.dump(`sessions/${A}`), null);
+  assert.equal(db.dump(`grants/${A}/${C}`).state, "revoked");
+});
+
+test("stopping the last viewer ends the drive's session", async () => {
+  const { core, db, A, B } = await threeCars();
+  await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.stopShare("uA", { viewer: B });
+  assert.equal(db.dump(`sessions/${A}`), null);
+});
+
+test("1-hour share: visible at 59 minutes, gone after the sweep past 60", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "hour" });
+  for (let m = 5; m <= 55; m += 5) {
+    clock.t += 5 * MIN; // keep publishing so the drive isn't silent
+    await publish(db, A, r.sessionId, clock.t);
+    await core.onPublish(A, db.dump(`publish/${A}`));
+  }
+  assert.ok(db.dump(`feeds/${B}/${A}`), "still visible before the hour is up");
+  clock.t = db.dump(`grants/${A}/${B}`).expiresAt;
+  await core.sweep();
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+  assert.equal(db.dump(`grants/${A}/${B}`).state, "expired");
+  assert.equal(db.dump(`sessions/${A}`), null, "no viewers left, so the session ends");
+});
+
+test("an expired grant is never refreshed by a late position", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "hour" });
+  clock.t += LIMITS.hourShareMs - MIN;
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  clock.t += 2 * MIN; // past the hour, before any sweep
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+  assert.equal(db.dump(`grants/${A}/${B}`).state, "expired");
+});
+
+test("this drive ends when the publisher goes silent for 10 minutes", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  clock.t += LIMITS.silentMs - 1;
+  await core.sweep();
+  assert.ok(db.dump(`feeds/${B}/${A}`), "9:59 of silence is still the same drive");
+  clock.t += 1;
+  await core.sweep();
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+  assert.equal(db.dump(`sessions/${A}`), null);
+  assert.equal(db.dump(`grants/${A}/${B}`).state, "expired");
+  assert.equal(Object.values(db.dump(`endedSessions/${A}`))[0].reason, "silent");
+});
+
+test("this drive ends at the 12-hour cap even while publishing", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  const start = clock.t;
+  while (clock.t < start + LIMITS.maxDriveMs) {
+    clock.t += 5 * MIN;
+    await publish(db, A, r.sessionId, clock.t);
+    await core.onPublish(A, db.dump(`publish/${A}`));
+  }
+  await core.sweep();
+  assert.equal(db.dump(`sessions/${A}`), null);
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+});
+
+test("positions from an old session are ignored", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.stopShare("uA", {});
+  const res = await core.onPublish(A, { lat: 1, lng: 1, ts: clock.t, sessionId: r.sessionId });
+  assert.equal(res.ignored, true);
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+});
+
+test("another device of the same car can't start a second publisher", async () => {
+  const { core, db, A, B } = await threeCars();
+  // Link a second device (the iPhone) to car A, as device linking will.
+  await db.ref(`devices/uA2`).set({ acct: A, kind: "iphone" });
+  await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await assert.rejects(core.startShare("uA2", { recipients: [B], scope: "drive" }), { reason: "publisher-elsewhere" });
+  assert.equal(db.dump(`sessions/${A}`).publisher, "uA");
+});
+
+test("a block during a drive cuts the viewer off at the next position", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await db.ref(`blocks/${B}/${A}`).set(1);
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, db.dump(`publish/${A}`));
+  assert.equal(db.dump(`feeds/${B}/${A}`), null);
+  assert.equal(db.dump(`grants/${A}/${B}`).state, "revoked");
+});
+
+test("ended grants and sessions are pruned", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.stopShare("uA", {});
+  clock.t += LIMITS.endedGrantKeepMs;
+  await core.sweep();
+  assert.equal(db.dump(`grants/${A}/${B}`), null);
+  assert.ok(db.dump(`endedSessions/${A}`));
+  clock.t += LIMITS.endedSessionKeepMs;
+  await core.sweep();
+  assert.equal(db.dump(`endedSessions/${A}`), null);
+});

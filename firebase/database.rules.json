@@ -288,6 +288,115 @@
           ".validate": "newData.val() === true"
         }
       }
+    },
+    "handles": {
+      ".read": false,
+      ".write": false
+    },
+    "reports": {
+      ".read": false,
+      ".write": false
+    },
+    "profiles": {
+      "$acct": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    },
+    "accounts": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "vehicle": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "drivers": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "accountDevices": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "follows": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "followers": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "blocks": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "grants": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "sessions": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "endedSessions": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "incoming": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
+    },
+    "devices": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "publish": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": "auth != null && root.child('sessions').child($acct).child('publisher').val() === auth.uid && (!newData.exists() || newData.child('sessionId').val() === root.child('sessions').child($acct).child('id').val())",
+        ".validate": "newData.hasChildren(['lat', 'lng', 'ts', 'sessionId']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180 && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('sessionId').isString()",
+        "lat": {},
+        "lng": {},
+        "ts": {},
+        "sessionId": {},
+        "acc": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "feeds": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
     }
   }
 }

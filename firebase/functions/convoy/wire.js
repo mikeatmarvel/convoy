@@ -1,0 +1,52 @@
+"use strict";
+
+/** Cloud Functions entry points for the new identity, following and sharing backend. */
+
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onValueWritten } = require("firebase-functions/v2/database");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const admin = require("firebase-admin");
+const { makeCore, ConvoyError } = require("./core");
+
+let core;
+function getCore() {
+  if (!core) {
+    const db = admin.database();
+    core = makeCore({ db, newId: () => db.ref().push().key });
+  }
+  return core;
+}
+
+function uidOf(req) {
+  if (!req.auth || !req.auth.uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  return req.auth.uid;
+}
+
+/** Wraps a core call so its errors reach the app with a stable `reason`. */
+const callable = (fn) => onCall(async (req) => {
+  try {
+    return await fn(getCore(), uidOf(req), req.data || {});
+  } catch (e) {
+    if (e instanceof ConvoyError) throw new HttpsError(e.code, e.message, { reason: e.reason });
+    throw e;
+  }
+});
+
+exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle));
+exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));
+exports.searchHandle = callable(async (c, uid, d) => ({ results: await c.searchHandle(uid, d.query) }));
+exports.follow = callable((c, uid, d) => c.follow(uid, d.acct));
+exports.unfollow = callable((c, uid, d) => c.unfollow(uid, d.acct));
+exports.startShare = callable((c, uid, d) => c.startShare(uid, d));
+exports.stopShare = callable((c, uid, d) => c.stopShare(uid, d));
+
+// A publisher device wrote a position: copy it to each authorized viewer's feed.
+exports.onPublish = onValueWritten("/publish/{acct}", async (event) => {
+  if (!event.data.after.exists()) return;
+  await getCore().onPublish(event.params.acct, event.data.after.val());
+});
+
+// Expire grants, end silent or over-long drives, prune old records.
+exports.sweep = onSchedule("every 1 minutes", async () => {
+  await getCore().sweep();
+});
