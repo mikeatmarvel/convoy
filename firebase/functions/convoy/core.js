@@ -124,7 +124,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     if (!n.ok) throw new ConvoyError("invalid-argument", n.reason, "That @name can't be used.");
     const first = cleanText(input.firstName, 30);
     const last = cleanText(input.lastName, 40);
-    if (!first) throw new ConvoyError("invalid-argument", "first-name", "Add your first name.");
+    // The name is optional: without one, others see only the @name. It can be added later (setName).
     const kind = input.kind === "aaos" ? "aaos" : "iphone";
     const t = now();
     const acct = newId();
@@ -143,12 +143,27 @@ function makeCore({ db, now = () => Date.now(), newId }) {
       [`accounts/${acct}`]: {
         handle: n.handle, createdAt: t, reservedUntil: t + LIMITS.reservationMs, lastActiveAt: t, activeDriver: driverId,
       },
-      [`profiles/${acct}`]: { handle: n.handle, driverFirst: first, followers: 0, following: 0 },
+      [`profiles/${acct}`]: { handle: n.handle, driverFirst: first || null, followers: 0, following: 0 },
       [`vehicle/${acct}`]: cleanVehicle(input.vehicle, t),
-      [`drivers/${acct}/${driverId}`]: { first, last },
+      [`drivers/${acct}/${driverId}`]: { first: first || null, last: last || null },
       [`accountDevices/${acct}/${uid}`]: { kind, linkedAt: t },
     });
     return { acct, handle: n.handle, driverId };
+  }
+
+  /** Add or change the current driver's name. Only the first name is ever shown to others. */
+  async function setName(uid, input = {}) {
+    const { acct } = await accountOf(uid);
+    const first = cleanText(input.firstName, 30);
+    const last = cleanText(input.lastName, 40);
+    const account = await val(`accounts/${acct}`);
+    const driverId = account && account.activeDriver;
+    if (!driverId) throw new ConvoyError("failed-precondition", "no-driver");
+    await db.ref().update({
+      [`drivers/${acct}/${driverId}`]: { first: first || null, last: last || null },
+      [`profiles/${acct}/driverFirst`]: first || null,
+    });
+    return { firstName: first || null };
   }
 
   // ---- Following ---------------------------------------------------------------------------
@@ -199,6 +214,17 @@ function makeCore({ db, now = () => Date.now(), newId }) {
       await Promise.all([bump(`profiles/${target}/followers`, -1), bump(`profiles/${me}/following`, -1)]);
     }
     return { following: false };
+  }
+
+  /** Remove someone who follows this car. They can follow again unless blocked. Shares are untouched. */
+  async function removeFollower(uid, follower) {
+    const { acct: me } = await accountOf(uid);
+    if (typeof follower !== "string" || !follower) throw new ConvoyError("invalid-argument", "target");
+    if (await follows(follower, me)) {
+      await db.ref().update({ [`follows/${follower}/${me}`]: null, [`followers/${me}/${follower}`]: null });
+      await Promise.all([bump(`profiles/${me}/followers`, -1), bump(`profiles/${follower}/following`, -1)]);
+    }
+    return { removed: true };
   }
 
   // ---- Sharing -----------------------------------------------------------------------------
@@ -488,7 +514,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
 
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
-    acceptInvite, declineInvite, block, unblock, report, endSession, accountOf,
+    acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
   };
 }
 

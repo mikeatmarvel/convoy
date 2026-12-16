@@ -129,8 +129,8 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
         )
         // A Pane's action strip allows only one text button, so Block and Report share one.
         val strip = ActionStrip.Builder()
-            .addAction(Action.Builder().setTitle(carContext.getString(R.string.block_or_report))
-                .setOnClickListener { screenManager.push(BlockOrReportScreen(carContext, car.acct, car.handle)) }.build())
+            .addAction(Action.Builder().setTitle(carContext.getString(R.string.more))
+                .setOnClickListener { screenManager.push(BlockOrReportScreen(carContext, car.acct, car.handle, car.followsYou)) }.build())
             .build()
         return PaneTemplate.Builder(pane.build()).setTitle("@${car.handle}").setHeaderAction(Action.BACK)
             .setActionStrip(strip).build()
@@ -312,24 +312,75 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
-/** Block or report a car: two plain choices. */
-class BlockOrReportScreen(carContext: CarContext, private val acct: String, private val handle: String) : Screen(carContext) {
+/** More for a car: remove it as a follower, block, or report. */
+class BlockOrReportScreen(
+    carContext: CarContext, private val acct: String, private val handle: String, private val followsYou: Boolean = false,
+) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val list = ItemList.Builder()
-            .addItem(
+        if (followsYou) list.addItem(
+            Row.Builder().setTitle(carContext.getString(R.string.remove_follower))
+                .addText(carContext.getString(R.string.remove_follower_text))
+                .setOnClickListener {
+                    lifecycleScope.launch {
+                        runCatching { ConvoyBackend.removeFollower(acct) }
+                            .onSuccess { CarToast.makeText(carContext, R.string.follower_removed, CarToast.LENGTH_SHORT).show(); screenManager.popToRoot() }
+                            .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show() }
+                    }
+                }
+                .build()
+        )
+        list.addItem(
                 Row.Builder().setTitle(carContext.getString(R.string.block))
                     .addText(carContext.getString(R.string.block_text))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(BlockConfirmScreen(carContext, acct, handle)) }
                     .build()
             )
-            .addItem(
+        list.addItem(
                 Row.Builder().setTitle(carContext.getString(R.string.report))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(ReportScreen(carContext, acct, handle)) }
                     .build()
             )
+        return ListTemplate.Builder().setTitle("@$handle").setHeaderAction(Action.BACK).setSingleList(list.build()).build()
+    }
+}
+
+/** Everyone following this car. Following never shares location; tap someone to follow back, share or remove them. */
+class FollowersScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.followers, ConvoyBackend.following, ConvoyBackend.profiles).collect { invalidate() }
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val profiles = ConvoyBackend.profiles.value
+        val following = ConvoyBackend.following.value
+        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.followers_none))
+        ConvoyBackend.followers.value.mapNotNull { a -> profiles[a]?.let { a to it } }.sortedBy { it.second.handle }.forEach { (acct, p) ->
+            val mutual = acct in following
+            list.addItem(
+                Row.Builder()
+                    .setTitle(listOfNotNull(p.at, p.driverFirst).joinToString(" · "))
+                    .addText(carContext.getString(if (mutual) R.string.connected else R.string.follows_you))
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(ProfileScreen(carContext, ConvoyBackend.SearchResult(
+                            acct, p.handle, p.driverFirst, p.followers, following = mutual, followsYou = true,
+                        )))
+                    }
+                    .build()
+            )
+        }
+        val n = ConvoyBackend.followers.value.size
+        return ListTemplate.Builder()
+            .setTitle(carContext.resources.getQuantityString(R.plurals.followers_count, n, n))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
             .build()
-        return ListTemplate.Builder().setTitle("@$handle").setHeaderAction(Action.BACK).setSingleList(list).build()
     }
 }

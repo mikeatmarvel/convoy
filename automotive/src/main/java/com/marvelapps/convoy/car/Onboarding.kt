@@ -67,18 +67,39 @@ object Onboarding {
         )
         Step.FIRST -> TextStepScreen(
             c, R.string.first_title, R.string.first_hint, R.string.first_note, draft.first,
-            back = Step.HANDLE,
-            submit = { text ->
-                if (text.isBlank()) return@TextStepScreen c.getString(R.string.first_needed)
-                draft.first = text.trim(); go(c, Step.LAST); null
-            },
+            back = Step.HANDLE, skip = true,
+            submit = { text -> draft.first = text.trim(); go(c, Step.LAST); null },
         )
         Step.LAST -> TextStepScreen(
             c, R.string.last_title, R.string.last_hint, R.string.last_note, draft.last,
-            back = Step.FIRST,
+            back = Step.FIRST, skip = true,
             submit = { text -> draft.last = text.trim(); go(c, Step.CAR); null },
         )
         Step.CAR -> CarConfirmScreen(c)
+    }
+
+    /** Add or change the name later, from Settings: first name, then last name. Either can be blank. */
+    fun editName(c: CarContext) {
+        val sm = c.getCarService(ScreenManager::class.java)
+        val current = ConvoyBackend.myName.value
+        sm.push(TextStepScreen(
+            c, R.string.first_title, R.string.first_hint, R.string.first_note, current.first ?: "",
+            back = null, skip = true,
+            submit = { first ->
+                sm.pop()
+                sm.push(TextStepScreen(
+                    c, R.string.last_title, R.string.last_hint, R.string.last_note, current.last ?: "",
+                    back = null, skip = true,
+                    submit = { last ->
+                        runCatching { ConvoyBackend.setName(first.trim(), last.trim()) }
+                            .onSuccess { CarToast.makeText(c, R.string.name_saved, CarToast.LENGTH_SHORT).show(); sm.pop() }
+                            .onFailure { CarToast.makeText(c, R.string.try_again, CarToast.LENGTH_LONG).show() }
+                        null
+                    },
+                ))
+                null
+            },
+        ))
     }
 
     /** "@x is available", or why it can't be used. */

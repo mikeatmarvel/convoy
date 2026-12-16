@@ -403,3 +403,25 @@ test("@name checks and searches are rate-limited per device", async () => {
   for (let i = 0; i < 20; i++) await core.searchHandle("uA", "bo");
   await assert.rejects(core.searchHandle("uA", "bo"), { reason: "rate-limited" });
 });
+
+test("the name is optional and can be added later; only the first name is public", async () => {
+  const { core, db } = await setup();
+  const { acct, driverId } = await core.createAccount("u1", { handle: "noname", kind: "aaos" });
+  assert.equal((await db.dump(`profiles/${acct}/driverFirst`)), null);
+  await core.setName("u1", { firstName: " Michael ", lastName: "Antaran" });
+  assert.equal((await db.dump(`profiles/${acct}/driverFirst`)), "Michael");
+  assert.equal((await db.dump(`drivers/${acct}/${driverId}/last`)), "Antaran");
+  assert.equal((await db.dump(`profiles/${acct}/last`)), null);
+  await core.setName("u1", {});
+  assert.equal((await db.dump(`profiles/${acct}/driverFirst`)), null);
+});
+
+test("removing a follower ends their follow but not any share", async () => {
+  const { core, db, A, B } = await threeCars();
+  await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.removeFollower("uA", B);
+  assert.equal((await db.dump(`follows/${B}/${A}`)), null);
+  assert.equal((await db.dump(`followers/${A}/${B}`)), null);
+  assert.equal((await db.dump(`profiles/${A}/followers`)), 1, "C still follows A");
+  assert.equal((await db.dump(`grants/${A}/${B}`)).state, "active", "sharing is its own choice");
+});

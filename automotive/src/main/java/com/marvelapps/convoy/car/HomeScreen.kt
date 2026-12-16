@@ -214,14 +214,17 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         // @antaranfamily · Michael / 24 followers · Sharing with 3
         list.addItem(
             Row.Builder()
-                .setTitle(carContext.getString(R.string.header_title, profile.handle, profile.driverFirst ?: ""))
+                .setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
                 .addText(
                     if (grants.isNotEmpty()) carContext.getString(R.string.header_sharing, followers, grants.size)
                     else carContext.getString(R.string.header_not_sharing, followers)
                 )
                 .setImage(icon(R.drawable.ic_car, brand), Row.IMAGE_TYPE_ICON)
-                .setBrowsable(sharingNow)
-                .apply { if (sharingNow) setOnClickListener { screenManager.push(SharingWithScreen(carContext)) } }
+                .setBrowsable(true)
+                .setOnClickListener {
+                    // Sharing: who can see this car. Otherwise: who follows it.
+                    screenManager.push(if (sharingNow) SharingWithScreen(carContext) else FollowersScreen(carContext))
+                }
                 .build()
         )
 
@@ -255,17 +258,6 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val shared = ConvoyBackend.shared.value.values.filter { it.expiresAt > now }.sortedByDescending { it.ts }
-        if (shared.isEmpty() && ConvoyBackend.connections.value.isEmpty() && ConvoyBackend.invites.value.isEmpty()) {
-            list.addItem(
-                Row.Builder()
-                    .setTitle(carContext.getString(R.string.empty_title))
-                    .addText(carContext.getString(R.string.empty_text))
-                    .setImage(icon(R.drawable.ic_search, brand), Row.IMAGE_TYPE_ICON)
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(FindScreen(carContext)) }
-                    .build()
-            )
-        }
         val profiles = ConvoyBackend.profiles.value
         shared.forEach { s ->
             val p = profiles[s.owner]

@@ -168,13 +168,34 @@ class ReportScreen(carContext: CarContext, private val acct: String, private val
 class SettingsScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { ConvoyBackend.blocked.collect { invalidate() } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers).collect { invalidate() }
+            }
         }
     }
 
     override fun onGetTemplate(): Template {
         val n = ConvoyBackend.blocked.value.size
-        val list = ItemList.Builder().addItem(
+        val name = ConvoyBackend.myName.value
+        val followers = ConvoyBackend.followers.value.size
+        val list = ItemList.Builder()
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.your_name))
+                    .addText(listOfNotNull(name.first, name.last).joinToString(" ").ifBlank { carContext.getString(R.string.name_not_added) })
+                    .setBrowsable(true)
+                    .setOnClickListener(ParkedOnlyOnClickListener.create { Onboarding.editName(carContext) })
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.followers_title))
+                    .addText(carContext.resources.getQuantityString(R.plurals.followers_count, followers, followers))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(FollowersScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
             Row.Builder()
                 .setTitle(carContext.getString(R.string.blocked_title))
                 .addText(if (n == 0) carContext.getString(R.string.blocked_none) else carContext.getString(R.string.blocked_count, n))

@@ -17,11 +17,11 @@
     <string name="cant_check">Can\'t check right now. Check your connection.</string>
     <string name="first_title">Your first name</string>
     <string name="first_hint">First name</string>
-    <string name="first_note">Only your first name is shown to others.</string>
+    <string name="first_note">Optional. Only your first name is shown to others.</string>
     <string name="first_needed">Add your first name</string>
     <string name="last_title">Your last name</string>
     <string name="last_hint">Last name</string>
-    <string name="last_note">Kept private.</string>
+    <string name="last_note">Optional. Kept private.</string>
     <string name="car_title">Your car</string>
     <string name="car_private">From this car · only you can see it</string>
     <string name="car_right">Continue</string>
@@ -130,4 +130,15 @@
     <string name="blocked_count">%1$d blocked</string>
     <string name="blocked_none">You haven\'t blocked anyone.</string>
     <string name="unblock_note">Switch off to unblock</string>
+
+    <!-- Followers and name -->
+    <string name="more">More</string>
+    <string name="remove_follower">Remove follower</string>
+    <string name="remove_follower_text">They stop following you. They can follow again unless you block them.</string>
+    <string name="follower_removed">Follower removed</string>
+    <string name="followers_title">Followers</string>
+    <string name="followers_none">No one follows you yet.</string>
+    <string name="your_name">Your name</string>
+    <string name="name_not_added">Not added · only your @name shows</string>
+    <string name="name_saved">Name saved</string>
 </resources>

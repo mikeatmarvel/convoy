@@ -76,6 +76,16 @@ object ConvoyBackend {
     private val _connections = MutableStateFlow<Set<String>>(emptySet())
     val connections: StateFlow<Set<String>> = _connections
     val following: StateFlow<Set<String>> = _following
+    /** Everyone following this car. Following never shares location. */
+    val followers: StateFlow<Set<String>> = _followers
+
+    data class MyName(val first: String?, val last: String?)
+
+    private val _myName = MutableStateFlow(MyName(null, null))
+    /** The current driver's name as saved (last name is private to this account). */
+    val myName: StateFlow<MyName> = _myName
+    private var driversSnap: DataSnapshot? = null
+    private var activeDriver: String? = null
 
     private val _grants = MutableStateFlow<Map<String, Grant>>(emptyMap())
     /** Active grants: who can see this car right now. */
@@ -161,6 +171,8 @@ object ConvoyBackend {
 
         accountSubs = listOf(
             listen(db.getReference("profiles/$acct")) { s -> _profile.value = parseProfile(s) },
+            listen(db.getReference("accounts/$acct/activeDriver")) { s -> activeDriver = s.getValue(String::class.java); refreshMyName() },
+            listen(db.getReference("drivers/$acct")) { s -> driversSnap = s; refreshMyName() },
             listen(db.getReference("follows/$acct")) { s ->
                 _following.value = s.children.mapNotNull { it.key }.toSet(); refreshConnections()
             },
@@ -228,13 +240,20 @@ object ConvoyBackend {
         }
     }
 
+    private fun refreshMyName() {
+        val d = activeDriver?.let { driversSnap?.child(it) }
+        _myName.value = MyName(
+            d?.child("first")?.getValue(String::class.java), d?.child("last")?.getValue(String::class.java),
+        )
+    }
+
     private fun refreshConnections() {
         _connections.value = _following.value intersect _followers.value
         watchProfiles()
     }
 
     private fun watchProfiles() {
-        val wanted = _connections.value + _shared.value.keys + _grants.value.keys + _invited.value.keys +
+        val wanted = _connections.value + _followers.value + _shared.value.keys + _grants.value.keys + _invited.value.keys +
             _invites.value.keys + _blocked.value
         (profileSubs.keys - wanted).forEach { gone ->
             profileSubs.remove(gone)?.invoke()
@@ -302,6 +321,8 @@ object ConvoyBackend {
         return (r["results"] as? Map<String, String>) ?: emptyMap()
     }
 
+    suspend fun setName(first: String, last: String) { call("setName", mapOf("firstName" to first, "lastName" to last)) }
+    suspend fun removeFollower(acct: String) { call("removeFollower", mapOf("acct" to acct)) }
     suspend fun acceptInvite(owner: String) { call("acceptInvite", mapOf("owner" to owner)) }
     suspend fun declineInvite(owner: String) { call("declineInvite", mapOf("owner" to owner)) }
     suspend fun block(acct: String) { call("block", mapOf("acct" to acct)) }
