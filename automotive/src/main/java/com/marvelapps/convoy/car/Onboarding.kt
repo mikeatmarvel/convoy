@@ -34,13 +34,12 @@ import java.util.Calendar
 object Onboarding {
     private data class Draft(
         var handle: String = "", var first: String = "", var last: String = "",
-        var make: String = "", var model: String = "", var year: String = "",
-        var reported: CarModelInfo? = null, var askedCar: Boolean = false,
+        var reported: CarModelInfo? = null, var carChecked: Boolean = false,
     )
 
     private var draft = Draft()
 
-    enum class Step { HANDLE, FIRST, LAST, CAR, MAKE, MODEL, YEAR }
+    enum class Step { HANDLE, FIRST, LAST, CAR }
 
     fun start(carContext: CarContext) {
         draft = Draft()
@@ -80,29 +79,6 @@ object Onboarding {
             submit = { text -> draft.last = text.trim(); go(c, Step.CAR); null },
         )
         Step.CAR -> CarConfirmScreen(c)
-        Step.MAKE -> TextStepScreen(
-            c, R.string.make_title, R.string.make_hint, R.string.car_private, draft.make,
-            back = Step.CAR, skip = true,
-            submit = { text -> draft.make = text.trim(); go(c, Step.MODEL); null },
-        )
-        Step.MODEL -> TextStepScreen(
-            c, R.string.model_title, R.string.model_hint, R.string.car_private, draft.model,
-            back = Step.MAKE, skip = true,
-            submit = { text -> draft.model = text.trim(); go(c, Step.YEAR); null },
-        )
-        Step.YEAR -> TextStepScreen(
-            c, R.string.year_title, R.string.year_hint, R.string.car_private, draft.year,
-            back = Step.MODEL, skip = true, numeric = true,
-            submit = { text ->
-                val y = text.trim()
-                val max = Calendar.getInstance().get(Calendar.YEAR) + 2
-                if (y.isNotEmpty() && (y.toIntOrNull() == null || y.toInt() !in 1950..max)) {
-                    return@TextStepScreen c.getString(R.string.year_invalid)
-                }
-                draft.year = y; draft.reported = null; draft.askedCar = true
-                go(c, Step.CAR); null
-            },
-        )
     }
 
     /** "@x is available", or why it can't be used. */
@@ -126,28 +102,22 @@ object Onboarding {
         handle.trim().removePrefix("@").lowercase(),
     )
 
-    /** The car as it will be saved: typed values, else what the car reported. */
-    private fun car(): ConvoyBackend.CarDetails? {
-        val r = draft.reported
-        if (r != null && !draft.askedCar) {
-            return ConvoyBackend.CarDetails(r.make ?: "", r.model ?: "", r.year, fromCar = true)
-        }
-        if (draft.make.isBlank() && draft.model.isBlank() && draft.year.isBlank()) return null
-        return ConvoyBackend.CarDetails(draft.make, draft.model, draft.year.toIntOrNull(), fromCar = false)
-    }
+    /** The car exactly as it reported itself. Not editable: it comes from the car, not the driver. */
+    private fun car(): ConvoyBackend.CarDetails? =
+        draft.reported?.let { ConvoyBackend.CarDetails(it.make ?: "", it.model ?: "", it.year, fromCar = true) }
 
     /** Confirm the car, then create the account. */
     class CarConfirmScreen(carContext: CarContext) : Screen(carContext) {
-        private var loadingCar = draft.reported == null && !draft.askedCar
+        private var loadingCar = !draft.carChecked
         private var creating = false
 
         init {
             backTo(this, Step.LAST)
             if (loadingCar) lifecycleScope.launch {
                 draft.reported = CarModel.fetch(carContext)
+                draft.carChecked = true
                 loadingCar = false
-                // The car didn't say: go straight to typing it.
-                if (draft.reported == null) { draft.askedCar = true; go(carContext, Step.MAKE) } else invalidate()
+                invalidate()
             }
         }
 
@@ -171,19 +141,6 @@ object Onboarding {
                         .setFlags(Action.FLAG_PRIMARY)
                         .setBackgroundColor(CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK))
                         .setOnClickListener(ParkedOnlyOnClickListener.create { create() })
-                        .build()
-                )
-                .addAction(
-                    Action.Builder().setTitle(carContext.getString(R.string.car_change))
-                        .setOnClickListener(ParkedOnlyOnClickListener.create {
-                            draft.reported?.let { r ->
-                                if (!draft.askedCar) {
-                                    draft.make = r.make ?: ""; draft.model = r.model ?: ""; draft.year = r.year?.toString() ?: ""
-                                }
-                            }
-                            draft.askedCar = true
-                            go(carContext, Step.MAKE)
-                        })
                         .build()
                 )
                 .build()
