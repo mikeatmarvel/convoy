@@ -209,6 +209,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val profile = ConvoyBackend.profile.value!!
+        // The list's title is who this car is: "@mmoa1 · Michael". No extra row, more map.
+        content.setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
         val grants = ConvoyBackend.grants.value
 
         // List folded away: one short row to bring it back, so the map gets the screen.
@@ -227,10 +229,6 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             return mapTemplate(content.build(), sharingNow, ready = true)
         }
         val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
-        val followers = carContext.resources.getQuantityString(R.plurals.followers_count, profile.followers, profile.followers)
-
-        // The list's title is who this car is: "@mmoa1 · Michael". No extra row, more map.
-        content.setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
 
         // Share, or what's left: a 1-hour share adds an hour per tap, right here. Stop is in the top buttons.
         list.addItem(
