@@ -290,10 +290,11 @@ object Onboarding {
                 .setHeaderAction(Action.BACK)
                 .setInstructions(status ?: carContext.getString(note))
             if (skip) builder.addAction(
+                // Actions on a SignInTemplate must be parked-only (the host refuses anything else).
                 Action.Builder().setTitle(carContext.getString(R.string.car_skip))
-                    .setOnClickListener {
+                    .setOnClickListener(ParkedOnlyOnClickListener.create {
                         lifecycleScope.launch { submit("") }
-                    }
+                    })
                     .build()
             )
             return builder.build()
