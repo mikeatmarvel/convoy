@@ -316,7 +316,14 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             .addAction(Action.PAN)
             .addAction(Action.Builder().setIcon(icon(R.drawable.ic_zoom_in)).setOnClickListener { renderer.zoomBy(1.0) }.build())
             .addAction(Action.Builder().setIcon(icon(R.drawable.ic_zoom_out)).setOnClickListener { renderer.zoomBy(-1.0) }.build())
-            .addAction(Action.Builder().setIcon(icon(R.drawable.ic_fit)).setOnClickListener { renderer.fitAll(animate = true) }.build())
+            // First tap: zoom to this car. Tap again: back out to everyone.
+            .addAction(
+                Action.Builder().setIcon(icon(if (renderer.isFollowing("self")) R.drawable.ic_fit else R.drawable.ic_my_location))
+                    .setOnClickListener {
+                        if (renderer.isFollowing("self")) renderer.fitAll(animate = true) else renderer.focus("self")
+                        invalidate()
+                    }.build()
+            )
             .build()
         return MapWithContentTemplate.Builder()
             .setContentTemplate(content)

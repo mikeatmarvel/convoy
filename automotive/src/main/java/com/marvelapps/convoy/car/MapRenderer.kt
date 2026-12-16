@@ -162,7 +162,10 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(v.lat!!, v.lng!!), 16.0), 700)
     }
 
-    fun zoomBy(delta: Double) {
+    /** Is the map following [id] right now (until the driver pans or fits)? */
+    fun isFollowing(id: String) = followId == id
+
+        fun zoomBy(delta: Double) {
         map?.animateCamera(CameraUpdateFactory.zoomBy(delta), 300)
     }
 
