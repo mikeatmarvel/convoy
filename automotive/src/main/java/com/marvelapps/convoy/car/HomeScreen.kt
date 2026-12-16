@@ -213,6 +213,21 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         content.setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
         val grants = ConvoyBackend.grants.value
 
+        // Nothing to list (not sharing, nobody sharing with you, no invites): one short row, so the
+        // panel stays as small as the car allows. An empty-list message would fill the whole panel.
+        val nothingToList = (ConvoyBackend.session.value == null || (grants.isEmpty() && ConvoyBackend.invited.value.isEmpty())) &&
+            ConvoyBackend.shared.value.values.none { it.expiresAt > now } && ConvoyBackend.invites.value.isEmpty()
+        if (nothingToList) {
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.nobody_sharing))
+                    .addText(carContext.getString(R.string.tap_share_to_start))
+                    .build()
+            )
+            content.setSingleList(list.build())
+            return mapTemplate(content.build(), sharing = false, ready = true)
+        }
+
         // List folded away: one short row to bring it back, so the map gets the screen.
         if (DisplayPrefs.listHidden(carContext)) {
             val sharers = ConvoyBackend.shared.value.values.count { it.expiresAt > now }
@@ -277,7 +292,6 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
-        list.setNoItemsMessage(carContext.getString(R.string.nobody_sharing))
         content.setSingleList(list.build())
         return mapTemplate(content.build(), sharingNow, ready = true)
     }
