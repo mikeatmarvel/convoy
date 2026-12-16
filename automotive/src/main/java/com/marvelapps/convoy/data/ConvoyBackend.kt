@@ -329,6 +329,9 @@ object ConvoyBackend {
     suspend fun unblock(acct: String) { call("unblock", mapOf("acct" to acct)) }
     suspend fun report(acct: String, reason: String) { call("report", mapOf("acct" to acct, "reason" to reason)) }
 
+    /** Add an hour to this drive's 1-hour shares (never past 12 hours in one drive). */
+    suspend fun extendShare(minutes: Int = 60) { call("extendShare", mapOf("minutes" to minutes)) }
+
     /** Stop sharing with one viewer, or with everyone when [viewer] is null. */
     suspend fun stopShare(viewer: String?) {
         call("stopShare", if (viewer == null) emptyMap() else mapOf("viewer" to viewer))

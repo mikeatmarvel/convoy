@@ -145,18 +145,32 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
-    /** "This drive · 12 min" or "1 hour · 48 min left", or null when not sharing. */
+    /** Shares that end by the clock: 1-hour shares, accepted or still waiting for an answer. */
+    private fun hourShares() =
+        (ConvoyBackend.grants.value.values + ConvoyBackend.invited.value.values).filter { it.scope == "hour" }
+
+    /** What's left: "1 h 48 min left" for 1-hour shares, "This drive" otherwise; null when not sharing. */
     private fun durationText(now: Long): String? {
-        val session = ConvoyBackend.session.value ?: return null
-        val grants = ConvoyBackend.grants.value.values
-        if (grants.isEmpty()) {
-            val waiting = ConvoyBackend.invited.value.size
-            return if (waiting > 0) carContext.getString(R.string.sharing_waiting, waiting) else null
-        }
-        return if (grants.all { it.scope == "hour" }) {
-            carContext.getString(R.string.sharing_hour, minutes(grants.maxOf { it.expiresAt } - now))
-        } else {
-            carContext.getString(R.string.sharing_drive, minutes(now - session.startedAt))
+        ConvoyBackend.session.value ?: return null
+        val hour = hourShares()
+        if (hour.isNotEmpty()) return carContext.getString(R.string.time_left, minutes(hour.maxOf { it.expiresAt } - now))
+        if (ConvoyBackend.grants.value.isNotEmpty()) return carContext.getString(R.string.scope_drive)
+        val waiting = ConvoyBackend.invited.value.size
+        return if (waiting > 0) carContext.getString(R.string.sharing_waiting, waiting) else null
+    }
+
+    /** 1-hour shares already at the 12-hour limit for one drive. */
+    private fun atCap(): Boolean {
+        val session = ConvoyBackend.session.value ?: return false
+        val until = hourShares().maxOfOrNull { it.expiresAt } ?: return false
+        return until >= session.startedAt + 12 * 3_600_000L - 60_000L
+    }
+
+    private fun addHour() {
+        lifecycleScope.launch {
+            runCatching { ConvoyBackend.extendShare() }
+                .onSuccess { CarToast.makeText(carContext, R.string.hour_added, CarToast.LENGTH_SHORT).show() }
+                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show() }
         }
     }
 
@@ -228,12 +242,17 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
-        // Share, or how long it has been sharing and a one-tap stop.
+        // Share, or what's left: a 1-hour share adds an hour per tap, right here. Stop is in the top buttons.
         list.addItem(
-            if (sharingNow) Row.Builder()
-                .setTitle(durationText(now) ?: carContext.getString(R.string.stop_sharing))
-                .addText(carContext.getString(R.string.tap_to_stop))
-                .setOnClickListener { stopAll() }
+            if (sharingNow && hourShares().isNotEmpty()) Row.Builder()
+                .setTitle(durationText(now) ?: "")
+                .addText(carContext.getString(if (atCap()) R.string.at_cap else R.string.tap_add_hour))
+                .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
+                .apply { if (!atCap()) setOnClickListener { addHour() } }
+                .build()
+            else if (sharingNow) Row.Builder()
+                .setTitle(durationText(now) ?: carContext.getString(R.string.scope_drive))
+                .addText(carContext.getString(R.string.until_drive_ends))
                 .build()
             else Row.Builder()
                 .setTitle(carContext.getString(R.string.share_row_title))

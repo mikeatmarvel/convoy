@@ -141,4 +141,11 @@
     <string name="your_name">Your name</string>
     <string name="name_not_added">Not added · only your @name shows</string>
     <string name="name_saved">Name saved</string>
+
+    <!-- Time left -->
+    <string name="time_left">%1$s left</string>
+    <string name="tap_add_hour">Tap to add 1 hour</string>
+    <string name="hour_added">Added 1 hour</string>
+    <string name="at_cap">12 hours is the most for one drive</string>
+    <string name="until_drive_ends">Until this drive ends</string>
 </resources>

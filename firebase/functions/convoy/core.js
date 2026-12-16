@@ -428,6 +428,33 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     return { reported: true };
   }
 
+  /**
+   * Add time to this drive's 1-hour shares (an hour by default), never past the 12-hour cap on one
+   * drive. "This drive" shares already last until the drive ends, so they don't change.
+   */
+  async function extendShare(uid, input = {}) {
+    const { acct: me } = await accountOf(uid);
+    const session = await val(`sessions/${me}`);
+    if (!session) throw new ConvoyError("failed-precondition", "not-sharing", "You're not sharing.");
+    const addMs = Math.min(Math.max(Number(input.minutes) || 60, 15), 180) * MINUTE;
+    const t = now();
+    const cap = session.startedAt + LIMITS.maxDriveMs;
+    const grants = (await val(`grants/${me}`)) || {};
+    const updates = {};
+    let until = null;
+    for (const [viewer, g] of Object.entries(grants)) {
+      if (!g || g.scope !== "hour" || g.sessionId !== session.id || (g.state !== "active" && g.state !== "invited")) continue;
+      const expiresAt = Math.min(Math.max(g.expiresAt, t) + addMs, cap);
+      updates[`grants/${me}/${viewer}/expiresAt`] = expiresAt;
+      if (await val(`incoming/${viewer}/${me}`)) updates[`incoming/${viewer}/${me}/expiresAt`] = expiresAt;
+      if (await val(`feeds/${viewer}/${me}`)) updates[`feeds/${viewer}/${me}/expiresAt`] = expiresAt;
+      until = Math.max(until || 0, expiresAt);
+    }
+    if (until === null) return { extended: false };
+    await db.ref().update(updates);
+    return { extended: true, until, capped: until >= cap };
+  }
+
   /** Stop sharing with one viewer, or with everyone (no viewer given). */
   async function stopShare(uid, input = {}) {
     const { acct: me } = await accountOf(uid);
@@ -514,7 +541,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
 
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
-    acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
+    extendShare, acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
   };
 }
 

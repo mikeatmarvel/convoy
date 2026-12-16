@@ -39,6 +39,7 @@ exports.follow = callable((c, uid, d) => c.follow(uid, d.acct));
 exports.unfollow = callable((c, uid, d) => c.unfollow(uid, d.acct));
 exports.startShare = callable((c, uid, d) => c.startShare(uid, d));
 exports.stopShare = callable((c, uid, d) => c.stopShare(uid, d));
+exports.extendShare = callable((c, uid, d) => c.extendShare(uid, d));
 exports.acceptInvite = callable((c, uid, d) => c.acceptInvite(uid, d));
 exports.declineInvite = callable((c, uid, d) => c.declineInvite(uid, d));
 exports.block = callable((c, uid, d) => c.block(uid, d.acct));

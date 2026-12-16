@@ -425,3 +425,23 @@ test("removing a follower ends their follow but not any share", async () => {
   assert.equal((await db.dump(`profiles/${A}/followers`)), 1, "C still follows A");
   assert.equal((await db.dump(`grants/${A}/${B}`)).state, "active", "sharing is its own choice");
 });
+
+test("+1 hour extends 1-hour shares, not past the 12-hour cap; This drive shares are unchanged", async () => {
+  const { core, db, clock, A, B, C } = await threeCars();
+  await core.follow("uA", C);
+  const r = await core.startShare("uA", { recipients: [B], scope: "hour" });
+  await core.startShare("uA", { recipients: [C], scope: "drive" });
+  const before = (await db.dump(`grants/${A}/${B}`)).expiresAt;
+  const driveBefore = (await db.dump(`grants/${A}/${C}`)).expiresAt;
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, (await db.dump(`publish/${A}`)));
+  const res = await core.extendShare("uA", {});
+  assert.equal(res.until, before + 60 * MIN);
+  assert.equal((await db.dump(`grants/${A}/${B}`)).expiresAt, before + 60 * MIN);
+  assert.equal((await db.dump(`incoming/${B}/${A}`)).expiresAt, before + 60 * MIN);
+  assert.equal((await db.dump(`feeds/${B}/${A}`)).expiresAt, before + 60 * MIN);
+  assert.equal((await db.dump(`grants/${A}/${C}`)).expiresAt, driveBefore);
+  for (let i = 0; i < 15; i++) await core.extendShare("uA", {});
+  const capped = (await db.dump(`grants/${A}/${B}`)).expiresAt;
+  assert.equal(capped, (await db.dump(`sessions/${A}`)).startedAt + LIMITS.maxDriveMs);
+});
