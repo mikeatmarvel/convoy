@@ -113,6 +113,7 @@
     <string name="invited_waiting">Invited · waiting for an answer</string>
     <string name="sharing_waiting">Waiting for %1$d to accept</string>
     <string name="block">Block</string>
+    <string name="block_or_report">Block or report</string>
     <string name="report">Report</string>
     <string name="block_title">Block @%1$s?</string>
     <string name="block_text">They can\'t follow you or share with you, and any sharing between you stops now.</string>

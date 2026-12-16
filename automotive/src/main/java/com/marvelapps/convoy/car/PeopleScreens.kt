@@ -127,11 +127,10 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
                 }
                 .build()
         )
+        // A Pane's action strip allows only one text button, so Block and Report share one.
         val strip = ActionStrip.Builder()
-            .addAction(Action.Builder().setTitle(carContext.getString(R.string.report))
-                .setOnClickListener { screenManager.push(ReportScreen(carContext, car.acct, car.handle)) }.build())
-            .addAction(Action.Builder().setTitle(carContext.getString(R.string.block))
-                .setOnClickListener { screenManager.push(BlockConfirmScreen(carContext, car.acct, car.handle)) }.build())
+            .addAction(Action.Builder().setTitle(carContext.getString(R.string.block_or_report))
+                .setOnClickListener { screenManager.push(BlockOrReportScreen(carContext, car.acct, car.handle)) }.build())
             .build()
         return PaneTemplate.Builder(pane.build()).setTitle("@${car.handle}").setHeaderAction(Action.BACK)
             .setActionStrip(strip).build()
@@ -310,5 +309,27 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
                 .onSuccess { if (viewer == null) CarToast.makeText(carContext, R.string.sharing_stopped, CarToast.LENGTH_SHORT).show() }
                 .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show(); invalidate() }
         }
+    }
+}
+
+/** Block or report a car: two plain choices. */
+class BlockOrReportScreen(carContext: CarContext, private val acct: String, private val handle: String) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+            .addItem(
+                Row.Builder().setTitle(carContext.getString(R.string.block))
+                    .addText(carContext.getString(R.string.block_text))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(BlockConfirmScreen(carContext, acct, handle)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder().setTitle(carContext.getString(R.string.report))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(ReportScreen(carContext, acct, handle)) }
+                    .build()
+            )
+            .build()
+        return ListTemplate.Builder().setTitle("@$handle").setHeaderAction(Action.BACK).setSingleList(list).build()
     }
 }
