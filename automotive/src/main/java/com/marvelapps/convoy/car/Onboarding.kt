@@ -13,6 +13,8 @@ import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.model.signin.InputSignInMethod
 import androidx.car.app.model.signin.SignInTemplate
@@ -232,6 +234,10 @@ object Onboarding {
     /**
      * One line of typing. [submit] returns an error to show, or null when it moved on.
      * [live] (optional) gives feedback while typing, such as "@x is available".
+     *
+     * Built on the search box rather than the sign-in template: the search keyboard is the one every
+     * car host supports (some head units don't deliver typing to sign-in fields), and moving on is a
+     * tap on a "Use …" row, so no Enter key is needed.
      */
     class TextStepScreen(
         carContext: CarContext,
@@ -241,7 +247,7 @@ object Onboarding {
         initial: String,
         back: Step?,
         private val skip: Boolean = false,
-        private val numeric: Boolean = false,
+        @Suppress("unused") private val numeric: Boolean = false,
         private val live: (suspend (String) -> String?)? = null,
         private val submit: suspend (String) -> String?,
     ) : Screen(carContext) {
@@ -253,51 +259,60 @@ object Onboarding {
 
         init { backTo(this, back) }
 
+        private fun send(value: String) {
+            if (busy) return
+            busy = true
+            invalidate()
+            lifecycleScope.launch {
+                val e = submit(value)
+                busy = false
+                if (e != null) { error = e; invalidate() }
+            }
+        }
+
         override fun onGetTemplate(): Template {
-            val callback = object : InputCallback {
-                override fun onInputTextChanged(value: String) {
+            val callback = object : SearchTemplate.SearchCallback {
+                override fun onSearchTextChanged(value: String) {
                     text = value
+                    error = null
+                    invalidate()
                     val check = live ?: return
                     liveJob?.cancel()
                     liveJob = lifecycleScope.launch {
                         delay(450)
                         val s = check(value)
-                        if (s != status || error != null) { status = s; error = null; invalidate() }
+                        if (s != status) { status = s; invalidate() }
                     }
                 }
 
-                override fun onInputSubmitted(value: String) {
-                    text = value
-                    if (busy) return
-                    busy = true
-                    lifecycleScope.launch {
-                        val e = submit(value)
-                        busy = false
-                        if (e != null) { error = e; invalidate() }
-                    }
-                }
+                override fun onSearchSubmitted(value: String) { text = value; send(value) }
             }
-            val method = InputSignInMethod.Builder(callback)
-                .setHint(carContext.getString(hint))
-                .setInputType(InputSignInMethod.INPUT_TYPE_DEFAULT)
-                .setKeyboardType(if (numeric) InputSignInMethod.KEYBOARD_NUMBER else InputSignInMethod.KEYBOARD_DEFAULT)
-                .setDefaultValue(text)
-                .setShowKeyboardByDefault(true)
-                .apply { error?.let { setErrorMessage(it) } }
-                .build()
-            val builder = SignInTemplate.Builder(method)
-                .setTitle(carContext.getString(title))
+            val builder = SearchTemplate.Builder(callback)
                 .setHeaderAction(Action.BACK)
-                .setInstructions(status ?: carContext.getString(note))
-            if (skip) builder.addAction(
-                // Actions on a SignInTemplate must be parked-only (the host refuses anything else).
-                Action.Builder().setTitle(carContext.getString(R.string.car_skip))
-                    .setOnClickListener(ParkedOnlyOnClickListener.create {
-                        lifecycleScope.launch { submit("") }
-                    })
-                    .build()
+                .setSearchHint(carContext.getString(title))
+                .setInitialSearchText(text)
+                .setShowKeyboardByDefault(true)
+            if (busy) return builder.setLoading(true).build()
+
+            val list = ItemList.Builder()
+            val typed = text.trim()
+            // What happens next, always as a row to tap.
+            if (typed.isNotEmpty()) {
+                list.addItem(
+                    Row.Builder()
+                        .setTitle(carContext.getString(R.string.use_value, typed))
+                        .addText(error ?: (if (live != null) status else null) ?: carContext.getString(note))
+                        .setBrowsable(true)
+                        .setOnClickListener { send(typed) }
+                        .build()
+                )
+            } else {
+                list.addItem(Row.Builder().setTitle(carContext.getString(hint)).addText(carContext.getString(note)).build())
+            }
+            if (skip) list.addItem(
+                Row.Builder().setTitle(carContext.getString(R.string.car_skip)).setOnClickListener { send("") }.build()
             )
-            return builder.build()
+            return builder.setItemList(list.build()).build()
         }
     }
 }
