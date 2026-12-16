@@ -1,28 +1,32 @@
-Where's everyone? Glance at your car's screen and know.
+Heading out? Let the people waiting for you see where you are, for this drive only. Right from your car's screen.
 
-Convoy puts your family, friends and cars on one live map, built right into cars with Google built-in. See who's on the road, who's home, and where the car was parked. No phone fumbling, no sign-in in the car.
+Convoy gives your car its own @name, like @antaranfamily. Find friends and family by their @name, follow each other, and share your location when you choose. When the drive ends, sharing ends with it.
 
-ROAD TRIPS, TOGETHER
-Driving in two cars? Tap anyone on the map for turn-by-turn directions to them, or send a one-tap message: "Need gas soon", "Let's stop for food", "Slow down, I'm falling behind". Send it to one car or the whole convoy. No typing, eyes on the road.
+SHARE THE DRIVE, NOT YOUR LIFE
+• Tap Share location, pick who, and choose This drive or 1 hour
+• Sharing starts off every time you get in. Nothing is shared until you share
+• It stops on its own when the drive ends or the hour is up
+• "Sharing with 3" always shows who can see you. Stop one person or everyone in one tap
 
-EVERY CAR, ONE MAP
-• See every car on your account, parked or moving
-• Find where the car was left, and see who's driving it
-• Give each car its own color so it's easy to spot
-• Selling a car? Remove it in one tap and it disappears from every map
+SEE WHO'S SHARING WITH YOU
+• Everyone sharing with you, live on the map
+• Live, "Updated 4 min ago" or Offline, so an old spot never looks current
+• See whether a position comes from the car or a phone
+• Fold the list away for a full-screen map while you drive
 
-YOUR PEOPLE, LIVE
-• Family and friends who share with you, updated as they move
-• Know when they arrive at home, school or work
-• Battery levels, so you know before a phone dies
+FOLLOWING IS NOT SHARING
+• Find cars by @name and follow them
+• Following never shows anyone's location, in either direction
+• Someone you don't follow back has to accept before they see you
+• Someone shared with you? Share yours back with one tap, or don't
 
-SET UP IN SECONDS
-Open Convoy in your car, tap +, and scan the code with your phone. That's it. Start a convoy for family, invite people with a 6-character code, and switch between convoys with one tap.
+YOU'RE IN CONTROL
+• Only your first name is shown. Your last name and car details stay private
+• Block anyone in two taps: sharing stops both ways at once
+• Report @names that don't belong
+• No location history. Convoy keeps only where you are now, and deletes it when sharing ends
 
-PRIVATE BY DESIGN
-• Nobody sees you unless you choose to share with that convoy
-• Hide your location from any one person or car, any time
-• You decide who can see each car, right from the car itself
-• No location history. Convoy shows where people are now, never where they've been
+MADE FOR THE ROAD
+Big, simple screens built for cars with Google built-in. Typing only happens while parked, and stopping a share is always one tap.
 
-Works on cars with Google built-in, with the Convoy app on iPhone and the web.
+Set up in a minute: open Convoy in your car, choose your @name, and you're ready.

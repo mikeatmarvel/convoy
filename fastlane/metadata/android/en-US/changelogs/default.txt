@@ -1,5 +1,6 @@
-• Tap anyone for directions or a one-tap message to them or the whole convoy.
-• Pick your car's color, or turn on Auto colors to tell cars apart.
-• See and change who can see this car right from the car.
-• Hide the list for a full-screen map. The map no longer zooms out past one world.
-• Your car's own GPS always comes first, even when nobody opens the app.
+A new Convoy: your car gets its own @name.
+• Find cars by @name and follow them. Following never shares location.
+• Share location for this drive or 1 hour, with the people you pick. It stops on its own.
+• See who can see you, and stop anyone in one tap.
+• Invites, Share mine, block and report.
+• Fold the list away for a full-screen map.
