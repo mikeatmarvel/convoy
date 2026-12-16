@@ -166,6 +166,10 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         return until >= session.startedAt + 12 * 3_600_000L - 60_000L
     }
 
+    /** "1 h 48 min left · Sharing with 3". */
+    private fun withCount(text: String, n: Int) =
+        if (n > 0) "$text · ${carContext.getString(R.string.shared_with_n, n)}" else text
+
     private fun addHour() {
         lifecycleScope.launch {
             runCatching { ConvoyBackend.extendShare() }
@@ -225,34 +229,22 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
         val followers = carContext.resources.getQuantityString(R.plurals.followers_count, profile.followers, profile.followers)
 
-        // @antaranfamily · Michael / 24 followers · Sharing with 3
-        list.addItem(
-            Row.Builder()
-                .setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
-                .addText(
-                    if (grants.isNotEmpty()) carContext.getString(R.string.header_sharing, followers, grants.size)
-                    else carContext.getString(R.string.header_not_sharing, followers)
-                )
-                .setImage(icon(R.drawable.ic_car, brand), Row.IMAGE_TYPE_ICON)
-                .setBrowsable(true)
-                .setOnClickListener {
-                    // Sharing: who can see this car. Otherwise: who follows it.
-                    screenManager.push(if (sharingNow) SharingWithScreen(carContext) else FollowersScreen(carContext))
-                }
-                .build()
-        )
+        // The list's title is who this car is: "@mmoa1 · Michael". No extra row, more map.
+        content.setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
 
         // Share, or what's left: a 1-hour share adds an hour per tap, right here. Stop is in the top buttons.
         list.addItem(
             if (sharingNow && hourShares().isNotEmpty()) Row.Builder()
-                .setTitle(durationText(now) ?: "")
+                .setTitle(withCount(durationText(now) ?: "", grants.size))
                 .addText(carContext.getString(if (atCap()) R.string.at_cap else R.string.tap_add_hour))
                 .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
                 .apply { if (!atCap()) setOnClickListener { addHour() } }
                 .build()
             else if (sharingNow) Row.Builder()
-                .setTitle(durationText(now) ?: carContext.getString(R.string.scope_drive))
+                .setTitle(withCount(durationText(now) ?: carContext.getString(R.string.scope_drive), grants.size))
                 .addText(carContext.getString(R.string.until_drive_ends))
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }
                 .build()
             else Row.Builder()
                 .setTitle(carContext.getString(R.string.share_row_title))

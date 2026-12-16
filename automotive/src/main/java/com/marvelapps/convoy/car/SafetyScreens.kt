@@ -169,7 +169,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers).collect { invalidate() }
+                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited).collect { invalidate() }
             }
         }
     }
@@ -187,6 +187,17 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener(ParkedOnlyOnClickListener.create { Onboarding.editName(carContext) })
                     .build()
             )
+            .apply {
+                val sharing = ConvoyBackend.grants.value.size + ConvoyBackend.invited.value.size
+                if (sharing > 0) addItem(
+                    Row.Builder()
+                        .setTitle(carContext.getString(R.string.sharing_with_title, ConvoyBackend.grants.value.size))
+                        .addText(carContext.getString(R.string.sharing_with_text))
+                        .setBrowsable(true)
+                        .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }
+                        .build()
+                )
+            }
             .addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.followers_title))
