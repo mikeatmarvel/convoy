@@ -192,6 +192,22 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
         val profile = ConvoyBackend.profile.value!!
         val grants = ConvoyBackend.grants.value
+
+        // List folded away: one short row to bring it back, so the map gets the screen.
+        if (DisplayPrefs.listHidden(carContext)) {
+            val sharers = ConvoyBackend.shared.value.values.count { it.expiresAt > now }
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.list_show))
+                    .addText(carContext.getString(R.string.list_summary, grants.size, sharers))
+                    .setImage(icon(R.drawable.ic_list, brand), Row.IMAGE_TYPE_ICON)
+                    .setOnClickListener { DisplayPrefs.setListHidden(carContext, false); invalidate() }
+                    .build()
+            )
+            content.setSingleList(list.build())
+            val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
+            return mapTemplate(content.build(), sharingNow, ready = true)
+        }
         val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
         val followers = carContext.resources.getQuantityString(R.plurals.followers_count, profile.followers, profile.followers)
 
@@ -271,6 +287,13 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     private fun mapTemplate(content: ListTemplate, sharing: Boolean, ready: Boolean): Template {
         val strip = ActionStrip.Builder()
         if (ready) {
+            val hidden = DisplayPrefs.listHidden(carContext)
+            strip.addAction(
+                // Fold the list away for the whole map, or bring it back.
+                Action.Builder().setIcon(icon(if (hidden) R.drawable.ic_list else R.drawable.ic_map_full)).setOnClickListener {
+                    DisplayPrefs.setListHidden(carContext, !hidden); invalidate()
+                }.build()
+            )
             strip.addAction(
                 Action.Builder().setIcon(icon(R.drawable.ic_search)).setOnClickListener {
                     screenManager.push(FindScreen(carContext))

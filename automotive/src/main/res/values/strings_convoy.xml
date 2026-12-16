@@ -69,6 +69,7 @@
     <string name="duration_min">%1$d min</string>
     <string name="duration_h_min">%1$d h %2$d min</string>
     <string name="find">Find</string>
+    <string name="list_summary">Sharing with %1$d · %2$d sharing with you</string>
     <string name="share">Share</string>
     <string name="stop">Stop</string>
     <string name="location_needed_title">Turn on location to share</string>
