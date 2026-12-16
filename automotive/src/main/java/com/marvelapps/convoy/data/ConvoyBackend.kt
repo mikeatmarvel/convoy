@@ -1,0 +1,325 @@
+package com.marvelapps.convoy.data
+
+import android.location.Location
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.ValueEventListener
+import com.google.firebase.database.database
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.functions.functions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+/**
+ * This car's Convoy identity and everything it shares and sees, from the new backend
+ * (firebase/functions/convoy). The car signs in anonymously; that sign-in is this device's
+ * credential, and `devices/{uid}` points it at the car's account.
+ *
+ * The car only ever writes its own position to `publish/{acct}`, and only while it is the
+ * session's publisher. Everything else goes through Cloud Functions, which enforce who may see what.
+ */
+object ConvoyBackend {
+    private const val TAG = "ConvoyBackend"
+
+    sealed interface Account {
+        data object Loading : Account
+        data object None : Account
+        data class Ready(val acct: String) : Account
+    }
+
+    data class Profile(val handle: String, val driverFirst: String?, val followers: Int, val following: Int) {
+        val at: String get() = "@$handle"
+    }
+
+    data class Grant(val viewer: String, val scope: String, val expiresAt: Long)
+
+    data class Session(val id: String, val publisher: String, val source: String, val startedAt: Long)
+
+    /** A position someone is sharing with this car right now. */
+    data class Shared(
+        val owner: String, val lat: Double, val lng: Double, val ts: Long,
+        val source: String, val driverFirst: String?, val expiresAt: Long,
+    )
+
+    data class SearchResult(
+        val acct: String, val handle: String, val driverFirst: String?,
+        val followers: Int, val following: Boolean, val followsYou: Boolean,
+    )
+
+    /** A failed call, with the server's stable reason ("taken", "not-connection", …) when it gave one. */
+    class CallFailed(val reason: String?, message: String?) : Exception(message)
+
+    private val db by lazy { Firebase.database }
+    private val fns by lazy { Firebase.functions }
+
+    private val _uid = MutableStateFlow<String?>(null)
+    val uid: StateFlow<String?> = _uid
+
+    private val _account = MutableStateFlow<Account>(Account.Loading)
+    val account: StateFlow<Account> = _account
+
+    private val _profile = MutableStateFlow<Profile?>(null)
+    val profile: StateFlow<Profile?> = _profile
+
+    private val _following = MutableStateFlow<Set<String>>(emptySet())
+    private val _followers = MutableStateFlow<Set<String>>(emptySet())
+    /** Both follow each other: the only people a share can go to for now. */
+    private val _connections = MutableStateFlow<Set<String>>(emptySet())
+    val connections: StateFlow<Set<String>> = _connections
+    val following: StateFlow<Set<String>> = _following
+
+    private val _grants = MutableStateFlow<Map<String, Grant>>(emptyMap())
+    /** Active grants: who can see this car right now. */
+    val grants: StateFlow<Map<String, Grant>> = _grants
+
+    private val _session = MutableStateFlow<Session?>(null)
+    val session: StateFlow<Session?> = _session
+
+    private val _shared = MutableStateFlow<Map<String, Shared>>(emptyMap())
+    /** People sharing with this car, keyed by their account. */
+    val shared: StateFlow<Map<String, Shared>> = _shared
+
+    private val _profiles = MutableStateFlow<Map<String, Profile>>(emptyMap())
+    /** Public profiles of the other accounts on screen (connections, sharers, viewers). */
+    val profiles: StateFlow<Map<String, Profile>> = _profiles
+
+    private val _localFix = MutableStateFlow<Location?>(null)
+    val localFix: StateFlow<Location?> = _localFix
+
+    private var started = false
+    private var accountSubs = listOf<() -> Unit>()
+    private val profileSubs = mutableMapOf<String, () -> Unit>()
+    private var checkedLeftoverSession = false
+
+    /** This device is the one allowed to send the car's position. */
+    val isPublisher: Boolean get() = _session.value?.let { it.publisher == _uid.value } ?: false
+
+    fun start(scope: CoroutineScope) {
+        if (started) return
+        started = true
+        scope.launch {
+            val id = signInWithRetry()
+            _uid.value = id
+            listen(db.getReference("devices/$id/acct")) { s ->
+                val acct = s.getValue(String::class.java)
+                if (acct == null) {
+                    if (_account.value !is Account.None) onAccount(null)
+                } else if ((_account.value as? Account.Ready)?.acct != acct) {
+                    onAccount(acct)
+                }
+            }
+        }
+    }
+
+    private suspend fun signInWithRetry(): String {
+        var wait = 2_000L
+        while (true) {
+            try {
+                Firebase.auth.currentUser?.let { return it.uid }
+                return Firebase.auth.signInAnonymously().await().user!!.uid
+            } catch (e: Exception) {
+                Log.w(TAG, "Sign-in failed, retrying in ${wait / 1000}s", e)
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
+
+    private fun onAccount(acct: String?) {
+        accountSubs.forEach { it() }
+        accountSubs = emptyList()
+        profileSubs.values.forEach { it() }
+        profileSubs.clear()
+        _profile.value = null
+        _following.value = emptySet(); _followers.value = emptySet(); _connections.value = emptySet()
+        _grants.value = emptyMap(); _session.value = null; _shared.value = emptyMap(); _profiles.value = emptyMap()
+        if (acct == null) { _account.value = Account.None; return }
+        _account.value = Account.Ready(acct)
+
+        accountSubs = listOf(
+            listen(db.getReference("profiles/$acct")) { s -> _profile.value = parseProfile(s) },
+            listen(db.getReference("follows/$acct")) { s ->
+                _following.value = s.children.mapNotNull { it.key }.toSet(); refreshConnections()
+            },
+            listen(db.getReference("followers/$acct")) { s ->
+                _followers.value = s.children.mapNotNull { it.key }.toSet(); refreshConnections()
+            },
+            listen(db.getReference("grants/$acct")) { s ->
+                _grants.value = s.children.mapNotNull { g ->
+                    val viewer = g.key ?: return@mapNotNull null
+                    if (g.child("state").getValue(String::class.java) != "active") return@mapNotNull null
+                    viewer to Grant(viewer, g.child("scope").getValue(String::class.java) ?: "drive", g.long("expiresAt"))
+                }.toMap()
+                watchProfiles()
+            },
+            listen(db.getReference("sessions/$acct")) { s ->
+                _session.value = if (!s.exists()) null else Session(
+                    id = s.child("id").getValue(String::class.java) ?: "",
+                    publisher = s.child("publisher").getValue(String::class.java) ?: "",
+                    source = s.child("source").getValue(String::class.java) ?: "car",
+                    startedAt = s.long("startedAt"),
+                )
+                endLeftoverSession()
+                // A share just started from this car: send where it is now rather than waiting.
+                if (isPublisher) _localFix.value?.let { publish(it) }
+            },
+            listen(db.getReference("feeds/$acct")) { s ->
+                _shared.value = s.children.mapNotNull { f ->
+                    val owner = f.key ?: return@mapNotNull null
+                    val lat = f.double("lat") ?: return@mapNotNull null
+                    val lng = f.double("lng") ?: return@mapNotNull null
+                    owner to Shared(
+                        owner, lat, lng, f.long("ts"), f.child("source").getValue(String::class.java) ?: "car",
+                        f.child("driverFirst").getValue(String::class.java), f.long("expiresAt"),
+                    )
+                }.toMap()
+                watchProfiles()
+            },
+        )
+    }
+
+    /**
+     * A new app process is a new drive: if this car was still the publisher of an earlier session
+     * (the app was killed or the car slept mid-share), end it instead of quietly resuming.
+     */
+    private fun endLeftoverSession() {
+        if (checkedLeftoverSession) return
+        checkedLeftoverSession = true
+        if (isPublisher) {
+            Log.i(TAG, "Ending a sharing session left over from before this start")
+            CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { runCatching { stopShare(null) } }
+        }
+    }
+
+    private fun refreshConnections() {
+        _connections.value = _following.value intersect _followers.value
+        watchProfiles()
+    }
+
+    private fun watchProfiles() {
+        val wanted = _connections.value + _shared.value.keys + _grants.value.keys
+        (profileSubs.keys - wanted).forEach { gone ->
+            profileSubs.remove(gone)?.invoke()
+            _profiles.update { it - gone }
+        }
+        (wanted - profileSubs.keys).forEach { acct ->
+            profileSubs[acct] = listen(db.getReference("profiles/$acct")) { s ->
+                val p = parseProfile(s)
+                _profiles.update { if (p == null) it - acct else it + (acct to p) }
+            }
+        }
+    }
+
+    // ---- Calls -------------------------------------------------------------------------------
+
+    private suspend fun call(name: String, data: Map<String, Any?> = emptyMap()): Map<*, *> {
+        try {
+            return fns.getHttpsCallable(name).call(data).await().data as? Map<*, *> ?: emptyMap<String, Any>()
+        } catch (e: FirebaseFunctionsException) {
+            val reason = (e.details as? Map<*, *>)?.get("reason") as? String
+            throw CallFailed(reason, e.message)
+        }
+    }
+
+    data class HandleCheck(val available: Boolean, val handle: String?, val reason: String?)
+
+    suspend fun checkHandle(handle: String): HandleCheck {
+        val r = call("checkHandle", mapOf("handle" to handle))
+        return HandleCheck(r["available"] == true, r["handle"] as? String, r["reason"] as? String)
+    }
+
+    data class CarDetails(val make: String, val model: String, val year: Int?, val fromCar: Boolean)
+
+    suspend fun createAccount(handle: String, firstName: String, lastName: String, vehicle: CarDetails?) {
+        call("createAccount", mapOf(
+            "handle" to handle, "firstName" to firstName, "lastName" to lastName, "kind" to "aaos",
+            "vehicle" to vehicle?.let {
+                mapOf("make" to it.make, "model" to it.model, "year" to it.year, "source" to if (it.fromCar) "car" else "manual")
+            },
+        ))
+    }
+
+    suspend fun search(query: String): List<SearchResult> {
+        val list = call("searchHandle", mapOf("query" to query))["results"] as? List<*> ?: return emptyList()
+        return list.mapNotNull { r ->
+            val m = r as? Map<*, *> ?: return@mapNotNull null
+            SearchResult(
+                acct = m["acct"] as? String ?: return@mapNotNull null,
+                handle = m["handle"] as? String ?: return@mapNotNull null,
+                driverFirst = m["driverFirst"] as? String,
+                followers = (m["followers"] as? Number)?.toInt() ?: 0,
+                following = m["following"] == true,
+                followsYou = m["followsYou"] == true,
+            )
+        }
+    }
+
+    suspend fun follow(acct: String) { call("follow", mapOf("acct" to acct)) }
+    suspend fun unfollow(acct: String) { call("unfollow", mapOf("acct" to acct)) }
+
+    /** @return each recipient's result: "active", "not-connection" or "unavailable". */
+    suspend fun startShare(recipients: List<String>, scope: String): Map<String, String> {
+        val r = call("startShare", mapOf("recipients" to recipients, "scope" to scope))
+        @Suppress("UNCHECKED_CAST")
+        return (r["results"] as? Map<String, String>) ?: emptyMap()
+    }
+
+    /** Stop sharing with one viewer, or with everyone when [viewer] is null. */
+    suspend fun stopShare(viewer: String?) {
+        call("stopShare", if (viewer == null) emptyMap() else mapOf("viewer" to viewer))
+    }
+
+    // ---- Position ----------------------------------------------------------------------------
+
+    fun reportLocalFix(location: Location) { _localFix.value = location }
+
+    /** Sends this car's position, only while it is sharing and is the session's publisher. */
+    fun publish(location: Location) {
+        val acct = (_account.value as? Account.Ready)?.acct ?: return
+        val session = _session.value ?: return
+        if (!isPublisher) return
+        db.getReference("publish/$acct").setValue(
+            mapOf(
+                "lat" to location.latitude, "lng" to location.longitude,
+                "acc" to location.accuracy.toDouble().coerceAtLeast(0.0),
+                // Never ahead of the server's clock check.
+                "ts" to minOf(location.time, System.currentTimeMillis()),
+                "sessionId" to session.id,
+            )
+        ).addOnFailureListener { Log.w(TAG, "Position not accepted", it) }
+    }
+
+    // ---- Helpers -----------------------------------------------------------------------------
+
+    private fun parseProfile(s: DataSnapshot): Profile? {
+        val handle = s.child("handle").getValue(String::class.java) ?: return null
+        return Profile(
+            handle, s.child("driverFirst").getValue(String::class.java),
+            s.long("followers").toInt(), s.long("following").toInt(),
+        )
+    }
+
+    private fun DataSnapshot.long(key: String) = (child(key).value as? Number)?.toLong() ?: 0L
+    private fun DataSnapshot.double(key: String) = (child(key).value as? Number)?.toDouble()
+
+    private fun listen(ref: DatabaseReference, onData: (DataSnapshot) -> Unit): () -> Unit {
+        val l = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) = onData(snapshot)
+            override fun onCancelled(error: DatabaseError) {
+                // Access ended (a share stopped or expired): treat it as empty.
+                Log.w(TAG, "Listen ${ref.path} cancelled: ${error.message}")
+            }
+        }
+        ref.addValueEventListener(l)
+        return { ref.removeEventListener(l) }
+    }
+}

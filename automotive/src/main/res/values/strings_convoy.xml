@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identity, following and sharing (the 2026-12 pivot). Short, plain words for a car screen. -->
+<resources>
+    <!-- Onboarding -->
+    <string name="setup_row_title">Choose your @name</string>
+    <string name="setup_row_text">Set up Convoy to follow and share</string>
+    <string name="handle_title">Choose your @name</string>
+    <string name="handle_hint">@name</string>
+    <string name="handle_rules">Letters, numbers, _ and . · 3 to 20 characters</string>
+    <string name="handle_available">\@%1$s is available</string>
+    <string name="handle_taken">\@%1$s is taken</string>
+    <string name="handle_too_short">At least 3 characters</string>
+    <string name="handle_too_long">20 characters at most</string>
+    <string name="handle_characters">Use letters, numbers, _ and . only</string>
+    <string name="handle_dots">A dot can\'t start or end it, or come twice in a row</string>
+    <string name="handle_reserved">That @name is reserved</string>
+    <string name="cant_check">Can\'t check right now. Check your connection.</string>
+    <string name="first_title">Your first name</string>
+    <string name="first_hint">First name</string>
+    <string name="first_note">Only your first name is shown to others.</string>
+    <string name="first_needed">Add your first name</string>
+    <string name="last_title">Your last name</string>
+    <string name="last_hint">Last name</string>
+    <string name="last_note">Kept private.</string>
+    <string name="car_title">Your car</string>
+    <string name="car_private">Only you can see this.</string>
+    <string name="car_right">Looks right</string>
+    <string name="car_change">Change</string>
+    <string name="car_skip">Skip</string>
+    <string name="car_none">No car details</string>
+    <string name="make_title">Make</string>
+    <string name="make_hint">Make, like Nissan</string>
+    <string name="model_title">Model</string>
+    <string name="model_hint">Model, like Rogue</string>
+    <string name="year_title">Year</string>
+    <string name="year_hint">Year, like 2026</string>
+    <string name="year_invalid">Enter a year like 2026</string>
+    <string name="next">Next</string>
+    <string name="creating">Setting up @%1$s…</string>
+    <string name="create_failed">Couldn\'t set up your @name. Try again.</string>
+    <string name="protect_title">Protect your @name</string>
+    <string name="protect_text">Your @name is reserved for 14 days. Add a phone number to protect it and recover your account.</string>
+    <string name="protect_add">Add phone number</string>
+    <string name="protect_later">Later</string>
+    <string name="protect_add_iphone">You can add a phone number from the Convoy iPhone app when it\'s available.</string>
+
+    <!-- Main screen -->
+    <plurals name="followers_count">
+        <item quantity="one">%d follower</item>
+        <item quantity="other">%d followers</item>
+    </plurals>
+    <string name="header_title">\@%1$s · %2$s</string>
+    <string name="header_sharing">%1$s · Sharing with %2$d</string>
+    <string name="header_not_sharing">%1$s · Not sharing</string>
+    <string name="share_row_title">Share location</string>
+    <string name="share_row_text">Choose who sees this drive</string>
+    <string name="sharing_drive">This drive · %1$s</string>
+    <string name="sharing_hour">1 hour · %1$s left</string>
+    <string name="tap_to_stop">Tap to stop sharing</string>
+    <string name="stop_sharing">Stop sharing</string>
+    <string name="sharing_stopped">Sharing stopped</string>
+    <string name="empty_title">Find someone you know to get started.</string>
+    <string name="empty_text">Search by @name</string>
+    <string name="live">Live</string>
+    <string name="updated_ago">Updated %1$d min ago</string>
+    <string name="offline">Offline</string>
+    <string name="from_car">from the car</string>
+    <string name="from_phone">from a phone</string>
+    <string name="duration_min">%1$d min</string>
+    <string name="duration_h_min">%1$d h %2$d min</string>
+    <string name="find">Find</string>
+    <string name="share">Share</string>
+    <string name="stop">Stop</string>
+    <string name="location_needed_title">Turn on location to share</string>
+    <string name="location_needed_text">Convoy uses this car\'s location only while you share.</string>
+    <string name="try_again">Something went wrong. Try again.</string>
+
+    <!-- Find and profile -->
+    <string name="find_hint">Search by @name</string>
+    <string name="find_empty">No @name starts with that</string>
+    <string name="find_type_more">Type at least 2 characters</string>
+    <string name="follows_you">Follows you</string>
+    <string name="connected">You follow each other</string>
+    <string name="follow">Follow</string>
+    <string name="unfollow">Unfollow</string>
+    <string name="follow_note">Following never shares anyone\'s location. Sharing is always its own choice.</string>
+    <string name="profile_first">Driving now: %1$s</string>
+
+    <!-- Share and sharing-with -->
+    <string name="share_title">Share location</string>
+    <string name="share_for">For</string>
+    <string name="scope_drive">This drive</string>
+    <string name="scope_drive_text">Stops when this drive ends</string>
+    <string name="scope_hour">1 hour</string>
+    <string name="scope_hour_text">Stops after 1 hour</string>
+    <string name="share_with">With</string>
+    <string name="share_none">You can share with people you follow who follow you back.</string>
+    <string name="share_pick">Choose at least one person</string>
+    <string name="shared_with_n">Sharing with %1$d</string>
+    <string name="share_failed">Couldn\'t share. Try again.</string>
+    <string name="sharing_with_title">Sharing with %1$d</string>
+    <string name="until_time">Until %1$s</string>
+    <string name="stop_all">Stop all sharing</string>
+    <string name="not_sharing">You\'re not sharing your location.</string>
+</resources>

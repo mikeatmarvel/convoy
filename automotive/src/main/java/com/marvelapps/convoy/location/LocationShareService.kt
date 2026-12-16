@@ -20,14 +20,15 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.marvelapps.convoy.R
 import com.marvelapps.convoy.ConvoyApp
-import com.marvelapps.convoy.data.FleetRepository
+import com.marvelapps.convoy.data.ConvoyBackend
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Streams this car's GNSS position to the fleet while the head unit is on.
- * When the car is switched off the last fix stays in the database — that's the "parked here" pin.
+ * Follows this car's GNSS position while the head unit is on. The position only leaves the car
+ * while the driver is sharing and this car is the session's publisher (ConvoyBackend.publish);
+ * otherwise it is used only to show this car on its own map.
  */
 class LocationShareService : LifecycleService(), LocationListener {
 
@@ -46,10 +47,9 @@ class LocationShareService : LifecycleService(), LocationListener {
         )
         if (!listening) {
             listening = true
-            FleetRepository.start((application as ConvoyApp).appScope)
+            ConvoyBackend.start((application as ConvoyApp).appScope)
             lifecycleScope.launch {
-                val id = FleetRepository.thisCarId.filterNotNull().first()
-                Log.i(TAG, "Signed in as car $id, starting location updates")
+                ConvoyBackend.uid.filterNotNull().first()
                 startUpdates()
             }
         }
@@ -83,7 +83,8 @@ class LocationShareService : LifecycleService(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         Log.d(TAG, "Fix from ${location.provider}: ${location.latitude}, ${location.longitude} ±${location.accuracy}m")
-        FleetRepository.reportLocalFix(location)
+        ConvoyBackend.reportLocalFix(location)
+        if (!ConvoyBackend.isPublisher) { lastSent = null; return }
         val prev = lastSent
         val elapsed = if (prev == null) Long.MAX_VALUE else location.time - prev.time
         val moved = if (prev == null) Float.MAX_VALUE else prev.distanceTo(location)
@@ -91,7 +92,7 @@ class LocationShareService : LifecycleService(), LocationListener {
         if (worseFix) return
         // Real time while driving, quiet while parked.
         if (elapsed >= MIN_INTERVAL_MS && (moved >= MIN_DISTANCE_M || elapsed >= HEARTBEAT_MS)) {
-            FleetRepository.publishLocation(location)
+            ConvoyBackend.publish(location)
             lastSent = location
         }
     }

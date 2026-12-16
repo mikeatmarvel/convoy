@@ -38,22 +38,22 @@
     <string name="this_car">This car</string>
 
     <string name="notif_channel">Location sharing</string>
-    <string name="notif_text">Sharing this car\'s location</string>
+    <string name="notif_text">Location is sent only while you share</string>
 
     <!-- Location permission, explained before Android's dialog. Allow works only while parked. -->
 
     <!-- Location permission (Apple HIG style: in context, one at a time, plain purpose). -->
-    <string name="perm_title">Share this car\'s location?</string>
-    <string name="perm_message">Your convoys can see where this car is. You choose who\'s in them.</string>
+    <string name="perm_title">Allow location?</string>
+    <string name="perm_message">Convoy uses this car\'s location only while you share it, and only with the people you choose.</string>
     <string name="perm_bg_title">Share when Convoy is closed?</string>
-    <string name="perm_bg_message">Your convoys can see this car even when Convoy isn\'t open. Next, choose \"Allow all the time.\"</string>
+    <string name="perm_bg_message">Keeps a share going when Convoy isn\'t on screen. Next, choose \"Allow all the time.\"</string>
     <string name="perm_off_title">Location is off</string>
     <string name="perm_off_message">To share this car, turn on location for Convoy in Settings.</string>
     <string name="perm_continue">Continue</string>
     <string name="perm_not_now">Not now</string>
     <string name="perm_open_settings">Open Settings</string>
     <string name="perm_settings_hint">Go to Settings › Apps › Convoy › Permissions</string>
-    <string name="perm_done">Sharing this car\'s location</string>
+    <string name="perm_done">Location on</string>
     <string name="perm_row_off">Share this car\'s location</string>
     <string name="perm_row_off_text">Off</string>
     <string name="perm_row_partial">Share when Convoy is closed</string>

@@ -114,6 +114,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.database)
+    implementation(libs.firebase.functions)
 
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)

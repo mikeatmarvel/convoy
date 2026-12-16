@@ -9,9 +9,8 @@ import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.marvelapps.convoy.ConvoyApp
-import com.marvelapps.convoy.data.FleetRepository
+import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.location.LocationShareService
-import kotlinx.coroutines.launch
 
 class ConvoyCarAppService : CarAppService() {
 
@@ -31,25 +30,18 @@ class ConvoyCarAppService : CarAppService() {
 
 class ConvoySession : Session() {
 
-    private var mapScreen: FleetMapScreen? = null
+    private var home: HomeScreen? = null
 
     override fun onCreateScreen(intent: Intent): Screen {
         val scope = (carContext.applicationContext as ConvoyApp).appScope
-        FleetRepository.start(scope)
-        scope.launch { FleetRepository.reportModel(scope, CarModel.fetch(carContext)) }
-        val map = FleetMapScreen(carContext).also { mapScreen = it }
-        // Already allowed: start sharing. Not allowed: no prompt on launch; we ask when the car is
-        // added to an account, and the map offers a quiet row meanwhile.
+        ConvoyBackend.start(scope)
+        // Location is asked for in context, when the driver first shares. If it's already allowed,
+        // start the service so the map shows this car; nothing is sent until the driver shares.
         if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
-        // First run: one welcome screen over the map, then never again.
-        if (Welcome.shouldShow(carContext)) {
-            carContext.getCarService(ScreenManager::class.java).push(map)
-            return WelcomeScreen(carContext)
-        }
-        return map
+        return HomeScreen(carContext).also { home = it }
     }
 
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
-        mapScreen?.onDayNightChanged()
+        home?.onDayNightChanged()
     }
 }

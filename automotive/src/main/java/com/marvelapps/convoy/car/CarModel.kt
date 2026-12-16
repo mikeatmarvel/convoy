@@ -8,17 +8,26 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-/** The car's year, make and model ("2026 Nissan Rogue"), or null if the car won't say. */
+/** What the car reports about itself. Any part can be missing; the driver can always type it. */
+data class CarModelInfo(val make: String?, val model: String?, val year: Int?) {
+    val isEmpty get() = make == null && model == null && year == null
+    override fun toString() = listOfNotNull(year?.toString(), make, model).joinToString(" ")
+}
+
 object CarModel {
-    suspend fun fetch(carContext: CarContext): String? = withTimeoutOrNull(3_000) {
-        suspendCancellableCoroutine<String?> { cont ->
+    /** Make, model and year from the car (needs android.car.permission.CAR_INFO), or null. */
+    suspend fun fetch(carContext: CarContext): CarModelInfo? = withTimeoutOrNull(3_000) {
+        suspendCancellableCoroutine<CarModelInfo?> { cont ->
             try {
                 val info = carContext.getCarService(CarHardwareManager::class.java).carInfo
                 info.fetchModel(ContextCompat.getMainExecutor(carContext)) { model ->
-                    val parts = listOf(model.year, model.manufacturer, model.name).mapNotNull { v ->
-                        v.value?.toString()?.takeIf { v.status == CarValue.STATUS_SUCCESS && it.isNotBlank() }
-                    }
-                    if (cont.isActive) cont.resume(parts.joinToString(" ").ifBlank { null })
+                    fun <T> CarValue<T>.ok(): T? = value.takeIf { status == CarValue.STATUS_SUCCESS }
+                    val result = CarModelInfo(
+                        make = model.manufacturer.ok()?.toString()?.trim()?.ifBlank { null },
+                        model = model.name.ok()?.toString()?.trim()?.ifBlank { null },
+                        year = model.year.ok()?.toInt(),
+                    )
+                    if (cont.isActive) cont.resume(result.takeUnless { it.isEmpty })
                 }
             } catch (e: Exception) {
                 if (cont.isActive) cont.resume(null)

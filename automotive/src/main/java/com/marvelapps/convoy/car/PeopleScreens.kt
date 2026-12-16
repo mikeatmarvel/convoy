@@ -1,0 +1,280 @@
+package com.marvelapps.convoy.car
+
+import androidx.car.app.CarContext
+import androidx.car.app.CarToast
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Pane
+import androidx.car.app.model.PaneTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.SectionedItemList
+import androidx.car.app.model.Template
+import androidx.car.app.model.Toggle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.marvelapps.convoy.R
+import com.marvelapps.convoy.data.ConvoyBackend
+import com.marvelapps.convoy.location.LocationShareService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+private val CarContext.brand get() = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
+
+/** Find a car by @name. The car's keyboard works only while parked; the host enforces that. */
+class FindScreen(carContext: CarContext) : Screen(carContext) {
+    private var query = ""
+    private var results: List<ConvoyBackend.SearchResult> = emptyList()
+    private var loading = false
+    private var searchJob: Job? = null
+
+    override fun onGetTemplate(): Template {
+        val callback = object : SearchTemplate.SearchCallback {
+            override fun onSearchTextChanged(text: String) = search(text, delayMs = 350)
+            override fun onSearchSubmitted(text: String) = search(text, delayMs = 0)
+        }
+        val builder = SearchTemplate.Builder(callback)
+            .setHeaderAction(Action.BACK)
+            .setSearchHint(carContext.getString(R.string.find_hint))
+            .setInitialSearchText(query)
+            .setShowKeyboardByDefault(true)
+        if (loading) return builder.setLoading(true).build()
+        val list = ItemList.Builder().setNoItemsMessage(
+            carContext.getString(if (query.trim().removePrefix("@").length < 2) R.string.find_type_more else R.string.find_empty)
+        )
+        results.forEach { r ->
+            val followers = carContext.resources.getQuantityString(R.plurals.followers_count, r.followers, r.followers)
+            val relation = when {
+                r.following && r.followsYou -> carContext.getString(R.string.connected)
+                r.followsYou -> carContext.getString(R.string.follows_you)
+                else -> null
+            }
+            list.addItem(
+                Row.Builder()
+                    .setTitle("@${r.handle}")
+                    .addText(listOfNotNull(r.driverFirst, followers, relation).joinToString(" · "))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(ProfileScreen(carContext, r)) }
+                    .build()
+            )
+        }
+        return builder.setItemList(list.build()).build()
+    }
+
+    private fun search(text: String, delayMs: Long) {
+        query = text
+        searchJob?.cancel()
+        if (text.trim().removePrefix("@").length < 2) { results = emptyList(); invalidate(); return }
+        searchJob = lifecycleScope.launch {
+            delay(delayMs)
+            loading = results.isEmpty(); if (loading) invalidate()
+            results = runCatching { ConvoyBackend.search(text) }.getOrElse {
+                CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show(); emptyList()
+            }
+            loading = false
+            invalidate()
+        }
+    }
+}
+
+/** A car's public profile: @name, who's driving, followers. Follow, unfollow, and share once connected. */
+class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.SearchResult) : Screen(carContext) {
+    private var busy = false
+
+    override fun onGetTemplate(): Template {
+        if (busy) {
+            return PaneTemplate.Builder(Pane.Builder().setLoading(true).build())
+                .setTitle("@${car.handle}").setHeaderAction(Action.BACK).build()
+        }
+        val connected = car.following && car.followsYou
+        val followers = carContext.resources.getQuantityString(R.plurals.followers_count, car.followers, car.followers)
+        val pane = Pane.Builder()
+            .addRow(
+                Row.Builder().setTitle("@${car.handle}")
+                    .addText(listOfNotNull(car.driverFirst?.let { carContext.getString(R.string.profile_first, it) }, followers).joinToString(" · "))
+                    .build()
+            )
+        when {
+            connected -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.connected)).build())
+            car.followsYou -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.follows_you)).build())
+        }
+        pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.follow_note)).build())
+        pane.addAction(
+            Action.Builder()
+                .setTitle(carContext.getString(if (car.following) R.string.unfollow else R.string.follow))
+                .apply { if (!car.following) setFlags(Action.FLAG_PRIMARY).setBackgroundColor(carContext.brand) }
+                .setOnClickListener { toggleFollow() }
+                .build()
+        )
+        if (connected) pane.addAction(
+            Action.Builder().setTitle(carContext.getString(R.string.share))
+                .setOnClickListener {
+                    if (LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
+                        screenManager.push(LocationPermissionScreen(carContext))
+                    } else {
+                        screenManager.push(ShareScreen(carContext, preselect = car.acct))
+                    }
+                }
+                .build()
+        )
+        return PaneTemplate.Builder(pane.build()).setTitle("@${car.handle}").setHeaderAction(Action.BACK).build()
+    }
+
+    private fun toggleFollow() {
+        if (busy) return
+        busy = true
+        invalidate()
+        lifecycleScope.launch {
+            val follow = !car.following
+            runCatching { if (follow) ConvoyBackend.follow(car.acct) else ConvoyBackend.unfollow(car.acct) }
+                .onSuccess {
+                    car = car.copy(following = follow, followers = (car.followers + if (follow) 1 else -1).coerceAtLeast(0))
+                }
+                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show() }
+            busy = false
+            invalidate()
+        }
+    }
+}
+
+/**
+ * Share location: choose how long (this drive or 1 hour) and who. Only people you follow who follow
+ * you back are listed; each share is one direction and nobody is picked in advance.
+ */
+class ShareScreen(carContext: CarContext, preselect: String? = null) : Screen(carContext) {
+    private var scope = "drive"
+    private val picked = mutableSetOf<String>().apply { preselect?.let { add(it) } }
+    private var busy = false
+
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.connections, ConvoyBackend.profiles).collect { invalidate() }
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val builder = ListTemplate.Builder().setTitle(carContext.getString(R.string.share_title)).setHeaderAction(Action.BACK)
+        if (busy) return builder.setLoading(true).build()
+
+        fun scopeRow(value: String, title: Int, text: Int) = Row.Builder()
+            .setTitle(carContext.getString(title)).addText(carContext.getString(text))
+            .setToggle(Toggle.Builder { on -> if (on) scope = value; invalidate() }.setChecked(scope == value).build())
+            .build()
+        val forList = ItemList.Builder()
+            .addItem(scopeRow("drive", R.string.scope_drive, R.string.scope_drive_text))
+            .addItem(scopeRow("hour", R.string.scope_hour, R.string.scope_hour_text))
+            .build()
+
+        val profiles = ConvoyBackend.profiles.value
+        val people = ConvoyBackend.connections.value.mapNotNull { a -> profiles[a]?.let { a to it } }.sortedBy { it.second.handle }
+        val withList = ItemList.Builder()
+        if (people.isEmpty()) {
+            // No connections yet: say why, and offer Find.
+            withList.addItem(
+                Row.Builder().setTitle(carContext.getString(R.string.share_none))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(FindScreen(carContext)) }
+                    .build()
+            )
+        }
+        people.forEach { (acct, p) ->
+            withList.addItem(
+                Row.Builder()
+                    .setTitle(p.at)
+                    .apply { p.driverFirst?.let { addText(it) } }
+                    .setToggle(Toggle.Builder { on -> if (on) picked += acct else picked -= acct }.setChecked(acct in picked).build())
+                    .build()
+            )
+        }
+        builder.addSectionedList(SectionedItemList.create(forList, carContext.getString(R.string.share_for)))
+        builder.addSectionedList(SectionedItemList.create(withList.build(), carContext.getString(R.string.share_with)))
+        builder.setActionStrip(
+            ActionStrip.Builder().addAction(
+                Action.Builder().setTitle(carContext.getString(R.string.share)).setOnClickListener { share() }.build()
+            ).build()
+        )
+        return builder.build()
+    }
+
+    private fun share() {
+        val who = picked.intersect(ConvoyBackend.connections.value).toList()
+        if (who.isEmpty()) { CarToast.makeText(carContext, R.string.share_pick, CarToast.LENGTH_SHORT).show(); return }
+        busy = true
+        invalidate()
+        lifecycleScope.launch {
+            runCatching { ConvoyBackend.startShare(who, scope) }
+                .onSuccess { results ->
+                    val n = results.values.count { it == "active" }
+                    if (n > 0) {
+                        LocationShareService.start(carContext)
+                        CarToast.makeText(carContext, carContext.getString(R.string.shared_with_n, n), CarToast.LENGTH_SHORT).show()
+                        screenManager.popToRoot()
+                        return@launch
+                    }
+                    CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
+                }
+                .onFailure { CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show() }
+            busy = false
+            invalidate()
+        }
+    }
+}
+
+/** Who can see this car right now, with a switch to stop each one, and Stop all sharing. */
+class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.grants, ConvoyBackend.profiles).collect {
+                    if (ConvoyBackend.grants.value.isEmpty()) screenManager.pop() else invalidate()
+                }
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val grants = ConvoyBackend.grants.value.values.sortedBy { ConvoyBackend.profiles.value[it.viewer]?.handle ?: it.viewer }
+        val time = DateFormat.getTimeInstance(DateFormat.SHORT)
+        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.not_sharing))
+        grants.forEach { g ->
+            val p = ConvoyBackend.profiles.value[g.viewer]
+            list.addItem(
+                Row.Builder()
+                    .setTitle(listOfNotNull(p?.at, p?.driverFirst).joinToString(" · ").ifBlank { "…" })
+                    .addText(
+                        if (g.scope == "hour") carContext.getString(R.string.until_time, time.format(Date(g.expiresAt)))
+                        else carContext.getString(R.string.scope_drive)
+                    )
+                    .setToggle(Toggle.Builder { on -> if (!on) stop(g.viewer) }.setChecked(true).build())
+                    .build()
+            )
+        }
+        if (grants.isNotEmpty()) list.addItem(
+            Row.Builder().setTitle(carContext.getString(R.string.stop_all)).setOnClickListener { stop(null) }.build()
+        )
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.sharing_with_title, grants.size))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+
+    private fun stop(viewer: String?) {
+        lifecycleScope.launch {
+            runCatching { ConvoyBackend.stopShare(viewer) }
+                .onSuccess { if (viewer == null) CarToast.makeText(carContext, R.string.sharing_stopped, CarToast.LENGTH_SHORT).show() }
+                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show(); invalidate() }
+        }
+    }
+}
