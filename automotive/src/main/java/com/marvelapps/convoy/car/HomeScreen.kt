@@ -69,6 +69,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     merge(
                         ConvoyBackend.account, ConvoyBackend.profile, ConvoyBackend.grants, ConvoyBackend.session,
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
+                        ConvoyBackend.invited, ConvoyBackend.invites,
                     ).collect {
                         renderer.setVehicles(pins())
                         offerSetupOnce()
@@ -113,6 +114,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     private fun signature(): String {
         val now = System.currentTimeMillis()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
+            "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
             "${ConvoyBackend.session.value?.id}|${durationText(now)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.keys
@@ -147,7 +149,10 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     private fun durationText(now: Long): String? {
         val session = ConvoyBackend.session.value ?: return null
         val grants = ConvoyBackend.grants.value.values
-        if (grants.isEmpty()) return null
+        if (grants.isEmpty()) {
+            val waiting = ConvoyBackend.invited.value.size
+            return if (waiting > 0) carContext.getString(R.string.sharing_waiting, waiting) else null
+        }
         return if (grants.all { it.scope == "hour" }) {
             carContext.getString(R.string.sharing_hour, minutes(grants.maxOf { it.expiresAt } - now))
         } else {
@@ -187,7 +192,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
         val profile = ConvoyBackend.profile.value!!
         val grants = ConvoyBackend.grants.value
-        val sharingNow = ConvoyBackend.session.value != null && grants.isNotEmpty()
+        val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
         val followers = carContext.resources.getQuantityString(R.plurals.followers_count, profile.followers, profile.followers)
 
         // @antaranfamily · Michael / 24 followers · Sharing with 3
@@ -195,7 +200,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             Row.Builder()
                 .setTitle(carContext.getString(R.string.header_title, profile.handle, profile.driverFirst ?: ""))
                 .addText(
-                    if (sharingNow) carContext.getString(R.string.header_sharing, followers, grants.size)
+                    if (grants.isNotEmpty()) carContext.getString(R.string.header_sharing, followers, grants.size)
                     else carContext.getString(R.string.header_not_sharing, followers)
                 )
                 .setImage(icon(R.drawable.ic_car, brand), Row.IMAGE_TYPE_ICON)
@@ -219,8 +224,22 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
+        // Invites waiting for this car's answer.
+        ConvoyBackend.invites.value.values.sortedByDescending { it.since }.forEach { inv ->
+            val handle = ConvoyBackend.profiles.value[inv.owner]?.handle ?: return@forEach
+            list.addItem(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.invite_row_title, handle))
+                    .addText(carContext.getString(R.string.invite_row_text))
+                    .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(InviteScreen(carContext, inv.owner)) }
+                    .build()
+            )
+        }
+
         val shared = ConvoyBackend.shared.value.values.filter { it.expiresAt > now }.sortedByDescending { it.ts }
-        if (shared.isEmpty() && ConvoyBackend.connections.value.isEmpty()) {
+        if (shared.isEmpty() && ConvoyBackend.connections.value.isEmpty() && ConvoyBackend.invites.value.isEmpty()) {
             list.addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.empty_title))
@@ -255,6 +274,11 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             strip.addAction(
                 Action.Builder().setIcon(icon(R.drawable.ic_search)).setOnClickListener {
                     screenManager.push(FindScreen(carContext))
+                }.build()
+            )
+            strip.addAction(
+                Action.Builder().setIcon(icon(R.drawable.ic_settings)).setOnClickListener {
+                    screenManager.push(SettingsScreen(carContext))
                 }.build()
             )
             strip.addAction(

@@ -163,14 +163,61 @@ test("share this drive reaches only the chosen viewer, in one direction", async 
   assert.equal((await db.dump(`sessions/${A}`)).publisher, "uA");
 });
 
-test("a non-connection gets nothing until invitations exist", async () => {
-  const { core, db, C, A } = await threeCars();
+test("a non-connection gets an invite and sees nothing until accepting", async () => {
+  const { core, db, clock, A, C } = await threeCars();
   // C follows A, but A doesn't follow C: not a connection.
   const r = await core.startShare("uA", { recipients: [C], scope: "drive" });
-  assert.deepEqual(r.results, { [C]: "not-connection" });
-  assert.equal(r.sessionId, null);
-  assert.equal((await db.dump(`grants/${A}`)), null);
-  assert.equal((await db.dump(`sessions/${A}`)), null, "no session left running for no one");
+  assert.deepEqual(r.results, { [C]: "invited" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, (await db.dump(`publish/${A}`)));
+  assert.equal((await db.dump(`feeds/${C}/${A}`)), null, "nothing before accepting");
+  assert.equal((await db.dump(`incoming/${C}/${A}`)).state, "invited");
+  await core.acceptInvite("uC", { owner: A });
+  assert.equal((await db.dump(`feeds/${C}/${A}`)).lat, 42.33, "the latest position arrives on accept");
+  assert.equal((await db.dump(`grants/${A}/${C}`)).state, "active");
+  assert.equal((await db.dump(`feeds/${A}`)), null, "accepting shares nothing back");
+});
+
+test("declining an invite leaves no feed and ends a drive shared with no one else", async () => {
+  const { core, db, A, C } = await threeCars();
+  await core.startShare("uA", { recipients: [C], scope: "drive" });
+  await core.declineInvite("uC", { owner: A });
+  assert.equal((await db.dump(`grants/${A}/${C}`)).state, "declined");
+  assert.equal((await db.dump(`incoming/${C}/${A}`)), null);
+  assert.equal((await db.dump(`sessions/${A}`)), null);
+  await assert.rejects(core.acceptInvite("uC", { owner: A }), { reason: "invite-gone" });
+});
+
+test("an unanswered invite lapses after 24 hours", async () => {
+  const { core, db, clock, A, C } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [C], scope: "drive" });
+  clock.t += LIMITS.inviteMs;
+  await publish(db, A, r.sessionId, clock.t); // keep the drive alive
+  await core.onPublish(A, (await db.dump(`publish/${A}`)));
+  await core.sweep();
+  assert.equal((await db.dump(`grants/${A}/${C}`)).state, "expired");
+  await assert.rejects(core.acceptInvite("uC", { owner: A }), { reason: "invite-gone" });
+});
+
+test("Share mine: someone sharing with you can share back without an invite", async () => {
+  const { core, db, A, C } = await threeCars();
+  await core.startShare("uA", { recipients: [C], scope: "drive" });
+  await core.acceptInvite("uC", { owner: A });
+  const r = await core.startShare("uC", { recipients: [A], scope: "hour" });
+  assert.deepEqual(r.results, { [A]: "active" });
+  assert.equal((await db.dump(`grants/${C}/${A}`)).scope, "hour");
+});
+
+test("invites to non-connections are rate-limited", async () => {
+  const { core } = await setup();
+  const me = await car(core, "u0", "inviter", "Ivy");
+  const others = [];
+  for (let i = 0; i < 21; i++) others.push(await car(core, `u${i + 1}`, `car${i}x`, "N"));
+  const first = await core.startShare("u0", { recipients: others.slice(0, 20), scope: "drive" });
+  assert.equal(Object.values(first.results).filter((x) => x === "invited").length, 20);
+  const more = await core.startShare("u0", { recipients: [others[20]], scope: "drive" });
+  assert.deepEqual(more.results, { [others[20]]: "rate-limited" });
+  assert.ok(me);
 });
 
 test("a viewer added mid-drive sees the latest position straight away", async () => {
@@ -315,4 +362,44 @@ test("ended grants and sessions are pruned", async () => {
   clock.t += LIMITS.endedSessionKeepMs;
   await core.sweep();
   assert.equal((await db.dump(`endedSessions/${A}`)), null);
+});
+
+test("blocking ends sharing both ways, removes follows, and refuses new shares", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const ra = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.startShare("uB", { recipients: [A], scope: "drive" });
+  await publish(db, A, ra.sessionId, clock.t);
+  await core.onPublish(A, (await db.dump(`publish/${A}`)));
+  await core.block("uB", A);
+  assert.equal((await db.dump(`feeds/${B}/${A}`)), null);
+  assert.equal((await db.dump(`grants/${A}/${B}`)).state, "blocked");
+  assert.equal((await db.dump(`grants/${B}/${A}`)).state, "blocked");
+  assert.equal((await db.dump(`follows/${A}/${B}`)), null);
+  assert.equal((await db.dump(`follows/${B}/${A}`)), null);
+  assert.equal((await db.dump(`profiles/${A}/followers`)), 1, "C still follows A");
+  const again = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  assert.deepEqual(again.results, { [B]: "unavailable" });
+  await assert.rejects(core.follow("uA", B), { reason: "unavailable" });
+  assert.equal((await core.searchHandle("uA", "bob")).length, 0, "blocked cars don't appear in search");
+  await core.unblock("uB", A);
+  assert.equal((await core.searchHandle("uA", "bob")).length, 1);
+});
+
+test("reports keep the public profile, never location, and are rate-limited", async () => {
+  const { core, db, A, C } = await threeCars();
+  await core.report("uC", { acct: A, reason: "spam" });
+  const reports = Object.values((await db.dump("reports")));
+  assert.equal(reports.length, 1);
+  assert.deepEqual(Object.keys(reports[0]).sort(), ["from", "handle", "reason", "target", "ts"]);
+  for (let i = 1; i < 10; i++) await core.report("uC", { acct: A, reason: "other" });
+  await assert.rejects(core.report("uC", { acct: A, reason: "other" }), { reason: "rate-limited" });
+  assert.ok(C);
+});
+
+test("@name checks and searches are rate-limited per device", async () => {
+  const { core } = await threeCars();
+  for (let i = 0; i < 30; i++) await core.checkHandle(`free${i}x`, "uZ");
+  await assert.rejects(core.checkHandle("one.more", "uZ"), { reason: "rate-limited" });
+  for (let i = 0; i < 20; i++) await core.searchHandle("uA", "bo");
+  await assert.rejects(core.searchHandle("uA", "bo"), { reason: "rate-limited" });
 });

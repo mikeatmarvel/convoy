@@ -32,13 +32,18 @@ const callable = (fn) => onCall(async (req) => {
   }
 });
 
-exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle));
+exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle, uid));
 exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));
 exports.searchHandle = callable(async (c, uid, d) => ({ results: await c.searchHandle(uid, d.query) }));
 exports.follow = callable((c, uid, d) => c.follow(uid, d.acct));
 exports.unfollow = callable((c, uid, d) => c.unfollow(uid, d.acct));
 exports.startShare = callable((c, uid, d) => c.startShare(uid, d));
 exports.stopShare = callable((c, uid, d) => c.stopShare(uid, d));
+exports.acceptInvite = callable((c, uid, d) => c.acceptInvite(uid, d));
+exports.declineInvite = callable((c, uid, d) => c.declineInvite(uid, d));
+exports.block = callable((c, uid, d) => c.block(uid, d.acct));
+exports.unblock = callable((c, uid, d) => c.unblock(uid, d.acct));
+exports.report = callable((c, uid, d) => c.report(uid, d));
 
 // A publisher device wrote a position: copy it to each authorized viewer's feed.
 exports.onPublish = onValueWritten("/publish/{acct}", async (event) => {

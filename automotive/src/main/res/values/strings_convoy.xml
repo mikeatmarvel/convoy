@@ -94,7 +94,7 @@
     <string name="scope_hour">1 hour</string>
     <string name="scope_hour_text">Stops after 1 hour</string>
     <string name="share_with">With</string>
-    <string name="share_none">You can share with people you follow who follow you back.</string>
+    <string name="share_none">No one to share with yet. Find someone by @name.</string>
     <string name="share_pick">Choose at least one person</string>
     <string name="shared_with_n">Sharing with %1$d</string>
     <string name="share_failed">Couldn\'t share. Try again.</string>
@@ -102,4 +102,38 @@
     <string name="until_time">Until %1$s</string>
     <string name="stop_all">Stop all sharing</string>
     <string name="not_sharing">You\'re not sharing your location.</string>
+    <!-- Invites, blocking, reporting, settings (stage 3) -->
+    <string name="invite_row_title">\@%1$s wants to share their location</string>
+    <string name="invite_row_text">Tap to answer</string>
+    <string name="invite_title">Share invite</string>
+    <string name="invite_text_drive">See where they are for this drive. You don\'t share yours unless you choose.</string>
+    <string name="invite_text_hour">See where they are for 1 hour. You don\'t share yours unless you choose.</string>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
+    <string name="invite_gone">This invite has ended.</string>
+    <string name="accepted_title">You can see @%1$s</string>
+    <string name="accepted_text">They can\'t see you. Share yours too?</string>
+    <string name="share_mine">Share mine</string>
+    <string name="done">Done</string>
+    <string name="invite_sent">Invite sent. They see you only after accepting.</string>
+    <string name="invites_limited">Too many invites today. Try again tomorrow.</string>
+    <string name="invited_waiting">Invited · waiting for an answer</string>
+    <string name="sharing_waiting">Waiting for %1$d to accept</string>
+    <string name="block">Block</string>
+    <string name="report">Report</string>
+    <string name="block_title">Block @%1$s?</string>
+    <string name="block_text">They can\'t follow you or share with you, and any sharing between you stops now.</string>
+    <string name="blocked_done">Blocked</string>
+    <string name="cancel">Cancel</string>
+    <string name="report_title">Report @%1$s</string>
+    <string name="report_spam">Spam</string>
+    <string name="report_harassment">Harassment</string>
+    <string name="report_impersonation">Pretending to be someone</string>
+    <string name="report_other">Something else</string>
+    <string name="report_done">Thanks. We\'ll look into it.</string>
+    <string name="settings">Settings</string>
+    <string name="blocked_title">Blocked</string>
+    <string name="blocked_count">%1$d blocked</string>
+    <string name="blocked_none">You haven\'t blocked anyone.</string>
+    <string name="unblock_note">Switch off to unblock</string>
 </resources>

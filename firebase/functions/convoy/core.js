@@ -39,6 +39,16 @@ const LIMITS = {
   endedSessionKeepMs: 7 * DAY,
   maxRecipients: 50,
   searchResults: 10,
+  inviteMs: DAY,             // an unanswered share invite lapses after this
+};
+
+// Per device unless noted: [max calls, window].
+const RATE = {
+  checkHandle: [30, MINUTE],
+  search: [20, MINUTE],
+  invite: [20, DAY],         // invites to people who aren't connections, per account
+  report: [10, DAY],
+  follow: [60, HOUR],
 };
 
 class ConvoyError extends Error {
@@ -76,13 +86,29 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   const follows = async (a, b) => !!(await val(`follows/${a}/${b}`));
   const isConnection = async (a, b) => (await follows(a, b)) && (await follows(b, a));
 
+  /** Counts a call against a limit; refuses with "rate-limited" once it's used up. */
+  async function rateLimit(key, action, uses = 1) {
+    const [max, windowMs] = RATE[action];
+    const t = now();
+    let allowed = true;
+    await db.ref(`rateLimits/${key}/${action}`).transaction((cur) => {
+      const fresh = !cur || t - cur.start >= windowMs;
+      const count = (fresh ? 0 : cur.count) + uses;
+      if (count > max) { allowed = false; return undefined; }
+      allowed = true;
+      return { start: fresh ? t : cur.start, count };
+    });
+    if (!allowed) throw new ConvoyError("resource-exhausted", "rate-limited", "Too many tries. Wait a bit and try again.");
+  }
+
   async function bump(path, by) {
     await db.ref(path).transaction((cur) => Math.max(0, (Number(cur) || 0) + by));
   }
 
   // ---- Identity ------------------------------------------------------------------------------
 
-  async function checkHandle(raw) {
+  async function checkHandle(raw, uid) {
+    if (uid) await rateLimit(uid, "checkHandle");
     const n = normalizeHandle(raw);
     if (!n.ok) return { available: false, reason: n.reason };
     const taken = await val(`handles/${handleKey(n.handle)}`);
@@ -130,6 +156,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   /** Cars whose @name starts with the text typed. Never returns location or private details. */
   async function searchHandle(uid, raw) {
     const { acct: me } = await accountOf(uid);
+    await rateLimit(uid, "search");
     const p = normalizePrefix(raw);
     if (!p) return [];
     const key = handleKey(p);
@@ -156,6 +183,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     if (!(await val(`profiles/${target}`))) throw new ConvoyError("not-found", "not-found", "Car not found.");
     if (await isBlocked(me, target)) throw new ConvoyError("permission-denied", "unavailable", "You can't follow this car.");
     if (!(await follows(me, target))) {
+      await rateLimit(uid, "follow");
       const t = now();
       await db.ref().update({ [`follows/${me}/${target}`]: t, [`followers/${target}/${me}`]: t });
       await Promise.all([bump(`profiles/${target}/followers`, 1), bump(`profiles/${me}/following`, 1)]);
@@ -210,15 +238,16 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     await db.ref().update(updates);
   }
 
+  /** Active grants plus invites still waiting for an answer: a drive with either keeps going. */
   async function activeGrantCount(acct) {
     const grants = (await val(`grants/${acct}`)) || {};
-    return Object.values(grants).filter((g) => g && g.state === "active").length;
+    return Object.values(grants).filter((g) => g && (g.state === "active" || g.state === "invited")).length;
   }
 
   /**
    * Share location with chosen people for this drive or 1 hour. Each grant is one direction.
-   * MVP: only connections (both follow each other) can receive a share; others come back as
-   * "not-connection" until invitations are added.
+   * A connection (both follow each other), or someone already sharing with you ("Share mine"),
+   * gets the share at once. Anyone else gets an invite and sees nothing until they accept.
    */
   async function startShare(uid, input = {}) {
     const { acct: me, kind } = await accountOf(uid);
@@ -247,17 +276,39 @@ function makeCore({ db, now = () => Date.now(), newId }) {
 
     const results = {};
     const granted = [];
+    const invitees = [];
     for (const r of recipients) {
       if (r === me) { results[r] = "self"; continue; }
       if (!(await val(`profiles/${r}`)) || (await isBlocked(me, r))) { results[r] = "unavailable"; continue; }
-      if (!(await isConnection(me, r))) { results[r] = "not-connection"; continue; }
-      const grant = { state: "active", scope, sessionId: session.id, createdAt: t, expiresAt };
-      updates[`grants/${me}/${r}`] = grant;
-      updates[`incoming/${r}/${me}`] = { state: "active", scope, expiresAt, since: t };
-      granted.push([r, grant]);
-      results[r] = "active";
+      const theirs = await val(`grants/${r}/${me}`);
+      const sharingWithMe = !!theirs && (theirs.state === "active" || theirs.state === "invited");
+      if ((await isConnection(me, r)) || sharingWithMe) {
+        const grant = { state: "active", scope, sessionId: session.id, createdAt: t, expiresAt };
+        updates[`grants/${me}/${r}`] = grant;
+        updates[`incoming/${r}/${me}`] = { state: "active", scope, expiresAt, since: t };
+        granted.push([r, grant]);
+        results[r] = "active";
+      } else {
+        const existing = await val(`grants/${me}/${r}`);
+        if (existing && existing.state === "invited" && existing.sessionId === session.id) { results[r] = "invited"; continue; }
+        invitees.push(r);
+      }
     }
-    if (!granted.length) {
+    if (invitees.length) {
+      // Invites to people who aren't connections are limited, to stop spam.
+      try { await rateLimit(me, "invite", invitees.length); } catch (e) {
+        for (const r of invitees) results[r] = "rate-limited";
+        invitees.length = 0;
+      }
+      for (const r of invitees) {
+        updates[`grants/${me}/${r}`] = {
+          state: "invited", scope, sessionId: session.id, createdAt: t, expiresAt, inviteExpiresAt: t + LIMITS.inviteMs,
+        };
+        updates[`incoming/${r}/${me}`] = { state: "invited", scope, expiresAt, since: t };
+        results[r] = "invited";
+      }
+    }
+    if (!granted.length && !invitees.length) {
       // Nothing to share: don't leave a session (and position writes) running for no one.
       if (updates[`sessions/${me}`]) delete updates[`sessions/${me}`];
       if (Object.keys(updates).length) await db.ref().update(updates);
@@ -271,6 +322,84 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     }
     await db.ref().update(updates);
     return { sessionId: session.id, results };
+  }
+
+  /** The viewer accepts a share invite: from now on they see the sharer, one direction only. */
+  async function acceptInvite(uid, input = {}) {
+    const { acct: me } = await accountOf(uid);
+    const owner = typeof input.owner === "string" ? input.owner : "";
+    const g = owner && (await val(`grants/${owner}/${me}`));
+    const t = now();
+    if (!g || g.state !== "invited" || (g.inviteExpiresAt && g.inviteExpiresAt <= t) || g.expiresAt <= t) {
+      throw new ConvoyError("failed-precondition", "invite-gone", "This invite has ended.");
+    }
+    if (await isBlocked(me, owner)) throw new ConvoyError("permission-denied", "unavailable");
+    const grant = { ...g, state: "active", acceptedAt: t };
+    delete grant.inviteExpiresAt;
+    const updates = {
+      [`grants/${owner}/${me}`]: grant,
+      [`incoming/${me}/${owner}`]: { state: "active", scope: g.scope, expiresAt: g.expiresAt, since: t },
+    };
+    const [session, pub, prof] = await Promise.all([val(`sessions/${owner}`), val(`publish/${owner}`), val(`profiles/${owner}`)]);
+    if (session && pub && pub.sessionId === session.id && session.id === g.sessionId) {
+      updates[`feeds/${me}/${owner}`] = feedEntry(pub, session, grant, prof && prof.driverFirst);
+    }
+    await db.ref().update(updates);
+    return { accepted: true };
+  }
+
+  async function declineInvite(uid, input = {}) {
+    const { acct: me } = await accountOf(uid);
+    const owner = typeof input.owner === "string" ? input.owner : "";
+    const g = owner && (await val(`grants/${owner}/${me}`));
+    if (g && g.state === "invited") await db.ref().update(endGrantUpdates(owner, me, g, "declined", now()));
+    if (owner && (await activeGrantCount(owner)) === 0 && (await val(`sessions/${owner}`))) await endSession(owner, "no-recipients");
+    return { declined: true };
+  }
+
+  // ---- Blocking and reporting --------------------------------------------------------------
+
+  /** Block: ends sharing both ways at once, removes follows both ways, and refuses new ones. */
+  async function block(uid, target) {
+    const { acct: me } = await accountOf(uid);
+    if (typeof target !== "string" || !target || target === me) throw new ConvoyError("invalid-argument", "target");
+    const t = now();
+    const updates = { [`blocks/${me}/${target}`]: t };
+    for (const [owner, viewer] of [[me, target], [target, me]]) {
+      const g = await val(`grants/${owner}/${viewer}`);
+      if (g && (g.state === "active" || g.state === "invited")) Object.assign(updates, endGrantUpdates(owner, viewer, g, "blocked", t));
+      if (await follows(owner, viewer)) {
+        updates[`follows/${owner}/${viewer}`] = null;
+        updates[`followers/${viewer}/${owner}`] = null;
+      }
+    }
+    const unfollowed = [[me, target], [target, me]].filter(([a, b]) => updates[`follows/${a}/${b}`] === null);
+    await db.ref().update(updates);
+    await Promise.all(unfollowed.flatMap(([a, b]) => [bump(`profiles/${b}/followers`, -1), bump(`profiles/${a}/following`, -1)]));
+    for (const owner of [me, target]) {
+      if ((await val(`sessions/${owner}`)) && (await activeGrantCount(owner)) === 0) await endSession(owner, "no-recipients");
+    }
+    return { blocked: true };
+  }
+
+  async function unblock(uid, target) {
+    const { acct: me } = await accountOf(uid);
+    await db.ref(`blocks/${me}/${target}`).remove();
+    return { blocked: false };
+  }
+
+  const REPORT_REASONS = new Set(["spam", "harassment", "impersonation", "other"]);
+
+  async function report(uid, input = {}) {
+    const { acct: me } = await accountOf(uid);
+    const target = typeof input.acct === "string" ? input.acct : "";
+    if (!target || target === me || !(await val(`profiles/${target}`))) throw new ConvoyError("invalid-argument", "target");
+    const reason = REPORT_REASONS.has(input.reason) ? input.reason : "other";
+    await rateLimit(me, "report");
+    const prof = await val(`profiles/${target}`);
+    // The report keeps the public profile as it was, never any location.
+    await db.ref(`reports/${newId()}`).set({ from: me, target, handle: prof.handle, reason, ts: now() });
+    return { reported: true };
   }
 
   /** Stop sharing with one viewer, or with everyone (no viewer given). */
@@ -333,6 +462,9 @@ function makeCore({ db, now = () => Date.now(), newId }) {
         if (g.state === "active" && g.expiresAt <= t) {
           Object.assign(updates, endGrantUpdates(owner, viewer, g, "expired", t));
           touched.add(owner);
+        } else if (g.state === "invited" && ((g.inviteExpiresAt && g.inviteExpiresAt <= t) || g.expiresAt <= t)) {
+          Object.assign(updates, endGrantUpdates(owner, viewer, g, "expired", t));
+          touched.add(owner);
         } else if (g.state !== "active" && g.state !== "invited" && g.endedAt && t - g.endedAt >= LIMITS.endedGrantKeepMs) {
           updates[`grants/${owner}/${viewer}`] = null;
         }
@@ -356,8 +488,8 @@ function makeCore({ db, now = () => Date.now(), newId }) {
 
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
-    endSession, accountOf,
+    acceptInvite, declineInvite, block, unblock, report, endSession, accountOf,
   };
 }
 
-module.exports = { makeCore, ConvoyError, LIMITS };
+module.exports = { makeCore, ConvoyError, LIMITS, RATE };

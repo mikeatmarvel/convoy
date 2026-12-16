@@ -81,6 +81,19 @@ object ConvoyBackend {
     /** Active grants: who can see this car right now. */
     val grants: StateFlow<Map<String, Grant>> = _grants
 
+    private val _invited = MutableStateFlow<Map<String, Grant>>(emptyMap())
+    /** Invites this car sent that are waiting for an answer. Those people see nothing yet. */
+    val invited: StateFlow<Map<String, Grant>> = _invited
+
+    data class Invite(val owner: String, val scope: String, val since: Long)
+
+    private val _invites = MutableStateFlow<Map<String, Invite>>(emptyMap())
+    /** Invites to see someone else's location, waiting for this car's answer. */
+    val invites: StateFlow<Map<String, Invite>> = _invites
+
+    private val _blocked = MutableStateFlow<Set<String>>(emptySet())
+    val blocked: StateFlow<Set<String>> = _blocked
+
     private val _session = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = _session
 
@@ -141,7 +154,8 @@ object ConvoyBackend {
         profileSubs.clear()
         _profile.value = null
         _following.value = emptySet(); _followers.value = emptySet(); _connections.value = emptySet()
-        _grants.value = emptyMap(); _session.value = null; _shared.value = emptyMap(); _profiles.value = emptyMap()
+        _grants.value = emptyMap(); _invited.value = emptyMap(); _invites.value = emptyMap(); _blocked.value = emptySet()
+        _session.value = null; _shared.value = emptyMap(); _profiles.value = emptyMap()
         if (acct == null) { _account.value = Account.None; return }
         _account.value = Account.Ready(acct)
 
@@ -154,11 +168,25 @@ object ConvoyBackend {
                 _followers.value = s.children.mapNotNull { it.key }.toSet(); refreshConnections()
             },
             listen(db.getReference("grants/$acct")) { s ->
-                _grants.value = s.children.mapNotNull { g ->
+                fun pick(state: String) = s.children.mapNotNull { g ->
                     val viewer = g.key ?: return@mapNotNull null
-                    if (g.child("state").getValue(String::class.java) != "active") return@mapNotNull null
+                    if (g.child("state").getValue(String::class.java) != state) return@mapNotNull null
                     viewer to Grant(viewer, g.child("scope").getValue(String::class.java) ?: "drive", g.long("expiresAt"))
                 }.toMap()
+                _grants.value = pick("active")
+                _invited.value = pick("invited")
+                watchProfiles()
+            },
+            listen(db.getReference("incoming/$acct")) { s ->
+                _invites.value = s.children.mapNotNull { i ->
+                    val owner = i.key ?: return@mapNotNull null
+                    if (i.child("state").getValue(String::class.java) != "invited") return@mapNotNull null
+                    owner to Invite(owner, i.child("scope").getValue(String::class.java) ?: "drive", i.long("since"))
+                }.toMap()
+                watchProfiles()
+            },
+            listen(db.getReference("blocks/$acct")) { s ->
+                _blocked.value = s.children.mapNotNull { it.key }.toSet()
                 watchProfiles()
             },
             listen(db.getReference("sessions/$acct")) { s ->
@@ -206,7 +234,8 @@ object ConvoyBackend {
     }
 
     private fun watchProfiles() {
-        val wanted = _connections.value + _shared.value.keys + _grants.value.keys
+        val wanted = _connections.value + _shared.value.keys + _grants.value.keys + _invited.value.keys +
+            _invites.value.keys + _blocked.value
         (profileSubs.keys - wanted).forEach { gone ->
             profileSubs.remove(gone)?.invoke()
             _profiles.update { it - gone }
@@ -266,12 +295,18 @@ object ConvoyBackend {
     suspend fun follow(acct: String) { call("follow", mapOf("acct" to acct)) }
     suspend fun unfollow(acct: String) { call("unfollow", mapOf("acct" to acct)) }
 
-    /** @return each recipient's result: "active", "not-connection" or "unavailable". */
+    /** @return each recipient's result: "active", "invited", "unavailable" or "rate-limited". */
     suspend fun startShare(recipients: List<String>, scope: String): Map<String, String> {
         val r = call("startShare", mapOf("recipients" to recipients, "scope" to scope))
         @Suppress("UNCHECKED_CAST")
         return (r["results"] as? Map<String, String>) ?: emptyMap()
     }
+
+    suspend fun acceptInvite(owner: String) { call("acceptInvite", mapOf("owner" to owner)) }
+    suspend fun declineInvite(owner: String) { call("declineInvite", mapOf("owner" to owner)) }
+    suspend fun block(acct: String) { call("block", mapOf("acct" to acct)) }
+    suspend fun unblock(acct: String) { call("unblock", mapOf("acct" to acct)) }
+    suspend fun report(acct: String, reason: String) { call("report", mapOf("acct" to acct, "reason" to reason)) }
 
     /** Stop sharing with one viewer, or with everyone when [viewer] is null. */
     suspend fun stopShare(viewer: String?) {

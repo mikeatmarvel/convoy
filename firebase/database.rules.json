@@ -397,6 +397,10 @@
         ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
         ".write": false
       }
+    },
+    "rateLimits": {
+      ".read": false,
+      ".write": false
     }
   }
 }

@@ -115,18 +115,26 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
                 .setOnClickListener { toggleFollow() }
                 .build()
         )
-        if (connected) pane.addAction(
+        // Anyone can be offered a share: a connection gets it, anyone else gets an invite.
+        pane.addAction(
             Action.Builder().setTitle(carContext.getString(R.string.share))
                 .setOnClickListener {
                     if (LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
                         screenManager.push(LocationPermissionScreen(carContext))
                     } else {
-                        screenManager.push(ShareScreen(carContext, preselect = car.acct))
+                        screenManager.push(ShareScreen(carContext, preselect = car.acct, preselectHandle = car.handle))
                     }
                 }
                 .build()
         )
-        return PaneTemplate.Builder(pane.build()).setTitle("@${car.handle}").setHeaderAction(Action.BACK).build()
+        val strip = ActionStrip.Builder()
+            .addAction(Action.Builder().setTitle(carContext.getString(R.string.report))
+                .setOnClickListener { screenManager.push(ReportScreen(carContext, car.acct, car.handle)) }.build())
+            .addAction(Action.Builder().setTitle(carContext.getString(R.string.block))
+                .setOnClickListener { screenManager.push(BlockConfirmScreen(carContext, car.acct, car.handle)) }.build())
+            .build()
+        return PaneTemplate.Builder(pane.build()).setTitle("@${car.handle}").setHeaderAction(Action.BACK)
+            .setActionStrip(strip).build()
     }
 
     private fun toggleFollow() {
@@ -150,7 +158,11 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
  * Share location: choose how long (this drive or 1 hour) and who. Only people you follow who follow
  * you back are listed; each share is one direction and nobody is picked in advance.
  */
-class ShareScreen(carContext: CarContext, preselect: String? = null) : Screen(carContext) {
+class ShareScreen(
+    carContext: CarContext,
+    private val preselect: String? = null,
+    private val preselectHandle: String? = null,
+) : Screen(carContext) {
     private var scope = "drive"
     private val picked = mutableSetOf<String>().apply { preselect?.let { add(it) } }
     private var busy = false
@@ -158,7 +170,7 @@ class ShareScreen(carContext: CarContext, preselect: String? = null) : Screen(ca
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.connections, ConvoyBackend.profiles).collect { invalidate() }
+                merge(ConvoyBackend.connections, ConvoyBackend.profiles, ConvoyBackend.shared).collect { invalidate() }
             }
         }
     }
@@ -177,7 +189,13 @@ class ShareScreen(carContext: CarContext, preselect: String? = null) : Screen(ca
             .build()
 
         val profiles = ConvoyBackend.profiles.value
-        val people = ConvoyBackend.connections.value.mapNotNull { a -> profiles[a]?.let { a to it } }.sortedBy { it.second.handle }
+        // Connections, plus anyone sharing with this car (to share back), plus whoever was picked
+        // from a profile (they get an invite if they aren't a connection).
+        val candidates = ConvoyBackend.connections.value + ConvoyBackend.shared.value.keys + picked
+        val people = (candidates - ConvoyBackend.blocked.value).mapNotNull { a ->
+            val p = profiles[a] ?: if (a == preselect && preselectHandle != null) ConvoyBackend.Profile(preselectHandle, null, 0, 0) else null
+            p?.let { a to it }
+        }.sortedBy { it.second.handle }
         val withList = ItemList.Builder()
         if (people.isEmpty()) {
             // No connections yet: say why, and offer Find.
@@ -208,21 +226,27 @@ class ShareScreen(carContext: CarContext, preselect: String? = null) : Screen(ca
     }
 
     private fun share() {
-        val who = picked.intersect(ConvoyBackend.connections.value).toList()
+        val who = (picked - ConvoyBackend.blocked.value).toList()
         if (who.isEmpty()) { CarToast.makeText(carContext, R.string.share_pick, CarToast.LENGTH_SHORT).show(); return }
         busy = true
         invalidate()
         lifecycleScope.launch {
             runCatching { ConvoyBackend.startShare(who, scope) }
                 .onSuccess { results ->
-                    val n = results.values.count { it == "active" }
-                    if (n > 0) {
+                    val active = results.values.count { it == "active" }
+                    val invited = results.values.count { it == "invited" }
+                    if (active + invited > 0) {
                         LocationShareService.start(carContext)
-                        CarToast.makeText(carContext, carContext.getString(R.string.shared_with_n, n), CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(
+                            carContext,
+                            if (invited > 0) carContext.getString(R.string.invite_sent) else carContext.getString(R.string.shared_with_n, active),
+                            CarToast.LENGTH_LONG,
+                        ).show()
                         screenManager.popToRoot()
                         return@launch
                     }
-                    CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
+                    val limited = results.values.any { it == "rate-limited" }
+                    CarToast.makeText(carContext, if (limited) R.string.invites_limited else R.string.share_failed, CarToast.LENGTH_LONG).show()
                 }
                 .onFailure { CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show() }
             busy = false
@@ -236,8 +260,8 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.grants, ConvoyBackend.profiles).collect {
-                    if (ConvoyBackend.grants.value.isEmpty()) screenManager.pop() else invalidate()
+                merge(ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.profiles).collect {
+                    if (ConvoyBackend.grants.value.isEmpty() && ConvoyBackend.invited.value.isEmpty()) screenManager.pop() else invalidate()
                 }
             }
         }
@@ -260,7 +284,17 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
         }
-        if (grants.isNotEmpty()) list.addItem(
+        ConvoyBackend.invited.value.values.forEach { g ->
+            val p = ConvoyBackend.profiles.value[g.viewer]
+            list.addItem(
+                Row.Builder()
+                    .setTitle(p?.at ?: "…")
+                    .addText(carContext.getString(R.string.invited_waiting))
+                    .setToggle(Toggle.Builder { on -> if (!on) stop(g.viewer) }.setChecked(true).build())
+                    .build()
+            )
+        }
+        if (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty()) list.addItem(
             Row.Builder().setTitle(carContext.getString(R.string.stop_all)).setOnClickListener { stop(null) }.build()
         )
         return ListTemplate.Builder()

@@ -1,0 +1,225 @@
+package com.marvelapps.convoy.car
+
+import androidx.car.app.CarContext
+import androidx.car.app.CarToast
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.ParkedOnlyOnClickListener
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import androidx.car.app.model.Toggle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.marvelapps.convoy.R
+import com.marvelapps.convoy.data.ConvoyBackend
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+
+private val CarContext.brandColor get() = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
+
+/**
+ * Someone wants to share their location with this car. Accepting only lets this car see them;
+ * sharing back is a separate tap ("Share mine").
+ */
+class InviteScreen(carContext: CarContext, private val owner: String) : Screen(carContext) {
+    private var accepted = false
+    private var busy = false
+
+    override fun onGetTemplate(): Template {
+        val handle = ConvoyBackend.profiles.value[owner]?.handle ?: ""
+        if (busy) return MessageTemplate.Builder(carContext.getString(R.string.invite_title)).setLoading(true)
+            .setTitle(carContext.getString(R.string.invite_title)).setHeaderAction(Action.BACK).build()
+
+        if (accepted) {
+            return MessageTemplate.Builder(carContext.getString(R.string.accepted_text))
+                .setTitle(carContext.getString(R.string.accepted_title, handle))
+                .setHeaderAction(Action.BACK)
+                .addAction(
+                    Action.Builder().setTitle(carContext.getString(R.string.share_mine))
+                        .setOnClickListener {
+                            screenManager.pop()
+                            if (LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
+                                screenManager.push(LocationPermissionScreen(carContext))
+                            } else {
+                                screenManager.push(ShareScreen(carContext, preselect = owner))
+                            }
+                        }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder().setTitle(carContext.getString(R.string.done))
+                        .setFlags(Action.FLAG_PRIMARY).setBackgroundColor(carContext.brandColor)
+                        .setOnClickListener { screenManager.pop() }
+                        .build()
+                )
+                .build()
+        }
+
+        val invite = ConvoyBackend.invites.value[owner]
+        val text = carContext.getString(if (invite?.scope == "hour") R.string.invite_text_hour else R.string.invite_text_drive)
+        return MessageTemplate.Builder(text)
+            .setTitle(carContext.getString(R.string.invite_row_title, handle))
+            .setHeaderAction(Action.BACK)
+            .addAction(
+                Action.Builder().setTitle(carContext.getString(R.string.decline))
+                    .setOnClickListener { answer(accept = false) }
+                    .build()
+            )
+            .addAction(
+                Action.Builder().setTitle(carContext.getString(R.string.accept))
+                    .setFlags(Action.FLAG_PRIMARY).setBackgroundColor(carContext.brandColor)
+                    .setOnClickListener { answer(accept = true) }
+                    .build()
+            )
+            .build()
+    }
+
+    private fun answer(accept: Boolean) {
+        if (busy) return
+        busy = true
+        invalidate()
+        lifecycleScope.launch {
+            val r = runCatching { if (accept) ConvoyBackend.acceptInvite(owner) else ConvoyBackend.declineInvite(owner) }
+            busy = false
+            r.onSuccess {
+                if (accept) { accepted = true; invalidate() } else screenManager.pop()
+            }.onFailure { e ->
+                val gone = (e as? ConvoyBackend.CallFailed)?.reason == "invite-gone"
+                CarToast.makeText(carContext, if (gone) R.string.invite_gone else R.string.try_again, CarToast.LENGTH_LONG).show()
+                if (gone) screenManager.pop() else invalidate()
+            }
+        }
+    }
+}
+
+/** Block, after one plain confirmation. */
+class BlockConfirmScreen(carContext: CarContext, private val acct: String, private val handle: String) : Screen(carContext) {
+    private var busy = false
+
+    override fun onGetTemplate(): Template {
+        if (busy) return MessageTemplate.Builder(carContext.getString(R.string.block_text)).setLoading(true)
+            .setTitle(carContext.getString(R.string.block_title, handle)).setHeaderAction(Action.BACK).build()
+        return MessageTemplate.Builder(carContext.getString(R.string.block_text))
+            .setTitle(carContext.getString(R.string.block_title, handle))
+            .setHeaderAction(Action.BACK)
+            .addAction(Action.Builder().setTitle(carContext.getString(R.string.cancel)).setOnClickListener { screenManager.pop() }.build())
+            .addAction(
+                Action.Builder().setTitle(carContext.getString(R.string.block))
+                    .setFlags(Action.FLAG_PRIMARY)
+                    .setBackgroundColor(CarColor.RED)
+                    .setOnClickListener(ParkedOnlyOnClickListener.create {
+                        busy = true
+                        invalidate()
+                        lifecycleScope.launch {
+                            runCatching { ConvoyBackend.block(acct) }
+                                .onSuccess {
+                                    CarToast.makeText(carContext, R.string.blocked_done, CarToast.LENGTH_SHORT).show()
+                                    screenManager.popToRoot()
+                                }
+                                .onFailure {
+                                    busy = false
+                                    CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show()
+                                    invalidate()
+                                }
+                        }
+                    })
+                    .build()
+            )
+            .build()
+    }
+}
+
+/** Report a car: pick a reason. Reports carry the public profile only, never location. */
+class ReportScreen(carContext: CarContext, private val acct: String, private val handle: String) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        listOf(
+            "spam" to R.string.report_spam, "harassment" to R.string.report_harassment,
+            "impersonation" to R.string.report_impersonation, "other" to R.string.report_other,
+        ).forEach { (reason, label) ->
+            list.addItem(
+                Row.Builder().setTitle(carContext.getString(label))
+                    .setOnClickListener(ParkedOnlyOnClickListener.create { send(reason) })
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.report_title, handle))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+
+    private fun send(reason: String) {
+        lifecycleScope.launch {
+            runCatching { ConvoyBackend.report(acct, reason) }
+                .onSuccess { CarToast.makeText(carContext, R.string.report_done, CarToast.LENGTH_LONG).show(); screenManager.pop() }
+                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+/** Settings, kept short in the car. Phone number and drivers come in later stages. */
+class SettingsScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { ConvoyBackend.blocked.collect { invalidate() } }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val n = ConvoyBackend.blocked.value.size
+        val list = ItemList.Builder().addItem(
+            Row.Builder()
+                .setTitle(carContext.getString(R.string.blocked_title))
+                .addText(if (n == 0) carContext.getString(R.string.blocked_none) else carContext.getString(R.string.blocked_count, n))
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(BlockedScreen(carContext)) }
+                .build()
+        )
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.settings))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+/** Everyone this car blocked, with a switch to unblock. */
+class BlockedScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.blocked, ConvoyBackend.profiles).collect { invalidate() }
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.blocked_none))
+        ConvoyBackend.blocked.value.sortedBy { ConvoyBackend.profiles.value[it]?.handle ?: it }.forEach { acct ->
+            list.addItem(
+                Row.Builder()
+                    .setTitle(ConvoyBackend.profiles.value[acct]?.at ?: "…")
+                    .addText(carContext.getString(R.string.unblock_note))
+                    .setToggle(Toggle.Builder { on ->
+                        if (!on) lifecycleScope.launch {
+                            runCatching { ConvoyBackend.unblock(acct) }
+                                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show(); invalidate() }
+                        }
+                    }.setChecked(true).build())
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.blocked_title))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
