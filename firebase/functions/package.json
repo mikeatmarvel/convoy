@@ -11,9 +11,11 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:emulator": "cd .. && firebase emulators:exec --only database,functions 'cd functions && npm test'"
+    "test:emulator": "cd .. && npx -y firebase-tools@latest emulators:exec --only database --project demo-convoy \"cd functions && node --test test/*.test.js\""
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
     "targaryen": "^3.1.0"
   }
 }
