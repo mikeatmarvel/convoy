@@ -126,17 +126,9 @@ class LocationShareService : LifecycleService(), LocationListener {
         if (grants.isEmpty()) {
             builder.setContentText(getString(R.string.notif_text))
                 .addAction(0, getString(R.string.notif_share_drive), ShareActions.pending(this, ShareActions.DRIVE))
-                .addAction(0, getString(R.string.notif_share_hour), ShareActions.pending(this, ShareActions.HOUR))
         } else {
-            val hourly = grants.values.filter { it.scope == "hour" }
-            builder.setContentText(getString(if (hourly.isEmpty()) R.string.notif_sharing_drive else R.string.notif_sharing_hour, grants.size))
-            if (hourly.isNotEmpty()) {
-                // Counts down to the first 1-hour share ending.
-                builder.setShowWhen(true).setWhen(hourly.minOf { it.expiresAt })
-                    .setUsesChronometer(true).setChronometerCountDown(true)
-                    .addAction(0, getString(R.string.notif_add_hour), ShareActions.pending(this, ShareActions.EXTEND))
-            }
-            builder.addAction(0, getString(R.string.stop), ShareActions.pending(this, ShareActions.STOP))
+            builder.setContentText(getString(R.string.notif_sharing_drive, grants.size))
+                .addAction(0, getString(R.string.stop), ShareActions.pending(this, ShareActions.STOP))
         }
         return builder.build()
     }

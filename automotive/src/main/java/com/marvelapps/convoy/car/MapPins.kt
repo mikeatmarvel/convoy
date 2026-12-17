@@ -44,7 +44,7 @@ object MapPins {
                     this.color = Color.WHITE
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
-                    textSize = if (text.length <= 2) SIZE * 0.40f else SIZE * 0.30f
+                    textSize = if (text.length <= 2) SIZE * 0.46f else SIZE * 0.34f
                 }
                 val y = SIZE / 2f - (paint.descent() + paint.ascent()) / 2f
                 canvas.drawText(text, SIZE / 2f, y, paint)

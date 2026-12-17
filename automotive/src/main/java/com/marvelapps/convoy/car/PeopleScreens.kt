@@ -27,7 +27,7 @@ import com.marvelapps.convoy.R
 import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.data.Freshness
 import com.marvelapps.convoy.location.LocationShareService
-import com.marvelapps.convoy.location.ShareActions
+import com.marvelapps.convoy.location.ShareDefaults
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.merge
@@ -290,14 +290,8 @@ class ShareScreen(
     carContext: CarContext,
     private val preselect: String? = null,
     private val preselectHandle: String? = null,
-    initialScope: String = "drive",
 ) : Screen(carContext) {
-    private var scope = initialScope
-
-    /**
-     * Switches act the moment they are slid: on shares (or invites) right away, off stops. This
-     * holds what was just slid until the server's live lists catch up, so the switch never flickers.
-     */
+    /** What was just slid, held until the live lists catch up so the switch never flickers. */
     private val pending = HashMap<String, Boolean>()
 
     init {
@@ -305,41 +299,39 @@ class ShareScreen(
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 merge(
                     ConvoyBackend.connections, ConvoyBackend.profiles, ConvoyBackend.shared,
-                    ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.blocked,
+                    ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.blocked, ConvoyBackend.session,
                 ).collect { invalidate() }
             }
         }
     }
 
-    /** Shared with now, or invited: what the switch shows unless a slide is still on its way. */
-    private fun isOn(acct: String) =
-        pending[acct] ?: (acct in ConvoyBackend.grants.value || acct in ConvoyBackend.invited.value)
+    private val sharing get() = ConvoyBackend.session.value != null
+
+    /**
+     * A connection's switch is their place in the default audience (kept on the car). Anyone else
+     * (opened from a profile, or sharing with you) has a switch for right now only: on sends an
+     * invite or shares back for this drive.
+     */
+    private fun isOn(acct: String): Boolean {
+        pending[acct]?.let { return it }
+        return if (acct in ConvoyBackend.connections.value) ShareDefaults.isIncluded(carContext, acct)
+        else acct in ConvoyBackend.grants.value || acct in ConvoyBackend.invited.value
+    }
 
     override fun onGetTemplate(): Template {
-        val builder = ListTemplate.Builder().setTitle(carContext.getString(R.string.share_title)).setHeaderAction(Action.BACK)
-
-        fun scopeRow(value: String, title: Int, text: Int) = Row.Builder()
-            .setTitle(carContext.getString(title)).addText(carContext.getString(text))
-            .setToggle(Toggle.Builder { on -> if (on) scope = value; invalidate() }.setChecked(scope == value).build())
-            .build()
-        val forList = ItemList.Builder()
-            .addItem(scopeRow("drive", R.string.scope_drive, R.string.scope_drive_text))
-            .addItem(scopeRow("hour", R.string.scope_hour, R.string.scope_hour_text))
-            .build()
-
         val profiles = ConvoyBackend.profiles.value
-        // Connections, anyone sharing with this car (to share back), anyone already shared with or
-        // invited, and whoever was opened from a profile (they get an invite if not a connection).
-        val candidates = ConvoyBackend.connections.value + ConvoyBackend.shared.value.keys +
-            ConvoyBackend.grants.value.keys + ConvoyBackend.invited.value.keys + listOfNotNull(preselect)
+        val connections = ConvoyBackend.connections.value
+        val candidates = connections + ConvoyBackend.shared.value.keys + ConvoyBackend.grants.value.keys +
+            ConvoyBackend.invited.value.keys + listOfNotNull(preselect)
         val people = (candidates - ConvoyBackend.blocked.value).mapNotNull { a ->
             val p = profiles[a] ?: if (a == preselect && preselectHandle != null) ConvoyBackend.Profile(preselectHandle, null, 0, 0) else null
             p?.let { a to it }
         }.sortedWith(compareByDescending<Pair<String, ConvoyBackend.Profile>> { it.first == preselect }.thenBy { it.second.handle })
-        val withList = ItemList.Builder()
+
+        val list = ItemList.Builder()
         if (people.isEmpty()) {
             // No connections yet: say why, and offer Find.
-            withList.addItem(
+            list.addItem(
                 Row.Builder().setTitle(carContext.getString(R.string.share_none))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(FindScreen(carContext)) }
@@ -347,44 +339,42 @@ class ShareScreen(
             )
         }
         people.forEach { (acct, p) ->
-            val invited = acct in ConvoyBackend.invited.value && pending[acct] == null
-            withList.addItem(
+            val note = when {
+                acct in ConvoyBackend.invited.value && pending[acct] == null -> carContext.getString(R.string.share_invited)
+                acct !in connections -> carContext.getString(R.string.share_this_drive_only)
+                else -> null
+            }
+            list.addItem(
                 Row.Builder()
                     .setTitle(p.at)
-                    .apply {
-                        listOfNotNull(p.driverFirst, if (invited) carContext.getString(R.string.share_invited) else null)
-                            .takeIf { it.isNotEmpty() }?.let { addText(it.joinToString(" · ")) }
-                    }
+                    .apply { listOfNotNull(p.driverFirst, note).takeIf { it.isNotEmpty() }?.let { addText(it.joinToString(" · ")) } }
                     .setToggle(Toggle.Builder { on -> slide(acct, on) }.setChecked(isOn(acct)).build())
                     .build()
             )
         }
-        builder.addSectionedList(SectionedItemList.create(forList, carContext.getString(R.string.share_for)))
-        builder.addSectionedList(SectionedItemList.create(withList.build(), carContext.getString(R.string.share_with)))
-        // Everything already happened as it was slid; this just closes the screen.
-        builder.setActionStrip(
-            ActionStrip.Builder().addAction(
-                Action.Builder().setTitle(carContext.getString(R.string.done)).setOnClickListener { screenManager.popToRoot() }.build()
-            ).build()
-        )
-        return builder.build()
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.share_with_title))
+            .setHeaderAction(Action.BACK)
+            .addSectionedList(SectionedItemList.create(list.build(), carContext.getString(R.string.share_with_note)))
+            .build()
     }
 
-    /** A switch was slid: share with (or invite) this person now, or stop sharing with them now. */
+    /** Takes effect the moment it's slid: saved as the default, and applied now if this drive is shared. */
     private fun slide(acct: String, on: Boolean) {
         if (acct in ConvoyBackend.blocked.value) return
+        val connection = acct in ConvoyBackend.connections.value
+        if (connection) ShareDefaults.setIncluded(carContext, acct, on)
+        // Connections change only the default unless this drive is already shared; anyone else is live.
+        if (connection && !sharing) { invalidate(); return }
         pending[acct] = on
         invalidate()
         lifecycleScope.launch {
             if (on) {
-                val result = runCatching { ConvoyBackend.startShare(listOf(acct), scope)[acct] }.getOrNull()
-                when (result) {
-                    "active", "invited" -> {
-                        // The notification's "Share this drive" / "Share 1 hour" reuse these people.
-                        ShareActions.remember(carContext, ConvoyBackend.grants.value.keys + acct)
+                when (runCatching { ConvoyBackend.startShare(listOf(acct), "drive")[acct] }.getOrNull()) {
+                    "active" -> { LocationShareService.start(carContext); askNotificationsOnce(carContext) }
+                    "invited" -> {
                         LocationShareService.start(carContext)
-                        askNotificationsOnce()
-                        if (result == "invited") CarToast.makeText(carContext, R.string.invite_sent, CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, R.string.invite_sent, CarToast.LENGTH_SHORT).show()
                     }
                     "rate-limited" -> CarToast.makeText(carContext, R.string.invites_limited, CarToast.LENGTH_LONG).show()
                     else -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
@@ -393,25 +383,24 @@ class ShareScreen(
                 runCatching { ConvoyBackend.stopShare(acct) }
                     .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show() }
             }
-            // Let the live lists decide from here (they have the server's answer by now, or soon).
             pending.remove(acct)
             invalidate()
         }
     }
+}
 
-    /**
-     * The notification carries the quick share buttons, so after the first share (the moment it
-     * becomes useful) ask once to show notifications. Never asked again.
-     */
-    private fun askNotificationsOnce() {
-        if (Build.VERSION.SDK_INT < 33) return
-        val perm = Manifest.permission.POST_NOTIFICATIONS
-        if (ContextCompat.checkSelfPermission(carContext, perm) == PackageManager.PERMISSION_GRANTED) return
-        val prefs = carContext.getSharedPreferences("consent", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("notif_asked", false)) return
-        prefs.edit().putBoolean("notif_asked", true).apply()
-        runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
-    }
+/**
+ * The notification carries the Share this drive button, so after the first share (the moment it
+ * becomes useful) ask once to show notifications. Never asked again.
+ */
+fun askNotificationsOnce(carContext: CarContext) {
+    if (Build.VERSION.SDK_INT < 33) return
+    val perm = Manifest.permission.POST_NOTIFICATIONS
+    if (ContextCompat.checkSelfPermission(carContext, perm) == PackageManager.PERMISSION_GRANTED) return
+    val prefs = carContext.getSharedPreferences("consent", android.content.Context.MODE_PRIVATE)
+    if (prefs.getBoolean("notif_asked", false)) return
+    prefs.edit().putBoolean("notif_asked", true).apply()
+    runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
 }
 
 /** Who can see this car right now, with a switch to stop each one, and Stop all sharing. */

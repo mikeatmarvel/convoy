@@ -99,6 +99,13 @@
     <string name="share_none">No one to share with yet. Find someone by @name.</string>
     <string name="share_pick">Choose at least one person</string>
     <string name="share_invited">Invited</string>
+    <string name="share_with_title">Share with</string>
+    <string name="share_with_note">▶ shares each drive with everyone switched on</string>
+    <string name="share_with_everyone">Everyone (%1$d)</string>
+    <string name="share_with_some">%1$d of %2$d people</string>
+    <string name="share_with_nobody">No connections yet</string>
+    <string name="share_this_drive_only">This drive only</string>
+    <string name="share_nobody">No one to share with. Switch people on in Share with.</string>
     <string name="shared_with_n">Sharing with %1$d</string>
     <string name="share_failed">Couldn\'t share. Try again.</string>
     <string name="sharing_with_title">Sharing with %1$d</string>

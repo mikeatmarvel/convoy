@@ -279,25 +279,26 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
         s.addLayer(
             CircleLayer(LAYER_HALO, SOURCE).withProperties(
-                circleRadius(22f), circleColor(color), circleOpacity(0.25f),
+                circleRadius(28f), circleColor(color), circleOpacity(0.25f),
             )
         )
         s.addLayer(
             CircleLayer(LAYER_DOT, SOURCE).withProperties(
-                circleRadius(11f), circleColor(color),
-                circleStrokeColor(ConvoyTokens.PIN_RING), circleStrokeWidth(3f),
+                circleRadius(14f), circleColor(color),
+                circleStrokeColor(ConvoyTokens.PIN_RING), circleStrokeWidth(4f),
             )
         )
         s.addLayer(
             SymbolLayer(LAYER_LABEL, SOURCE).withProperties(
                 textField(Expression.get("name")),
                 textFont(arrayOf("Noto Sans Bold")),
-                textSize(18f),
-                textOffset(arrayOf(0f, 1.5f)),
+                // Large enough to read at a glance from the driver's seat.
+                textSize(26f),
+                textOffset(arrayOf(0f, 1.3f)),
                 textAnchor(Property.TEXT_ANCHOR_TOP),
                 textColor(if (styleIsDark) ConvoyTokens.INK_DARK else ConvoyTokens.INK_LIGHT),
                 textHaloColor(if (styleIsDark) ConvoyTokens.SURFACE_DARK else ConvoyTokens.SURFACE_LIGHT),
-                textHaloWidth(2f),
+                textHaloWidth(3f),
                 textAllowOverlap(true),
                 textIgnorePlacement(true),
             )

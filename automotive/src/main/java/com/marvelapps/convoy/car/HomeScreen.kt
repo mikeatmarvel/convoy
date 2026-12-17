@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.location.ShareDefaults
 import android.location.Location
 import android.os.SystemClock
 import android.text.SpannableString
@@ -440,12 +441,31 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             .build()
     }
 
+    /**
+     * Play: share this drive with everyone switched on in Settings › Share with (by default, every
+     * connection). No picker in the way; the choice is made once in Settings.
+     */
     private fun openShare() {
         // Ask for location in context, the moment sharing needs it.
         if (LocationConsent.nextStep(carContext) == LocationConsent.Step.FOREGROUND) {
             screenManager.push(LocationPermissionScreen(carContext))
-        } else {
-            screenManager.push(ShareScreen(carContext))
+            return
+        }
+        lifecycleScope.launch {
+            val o = runCatching { ShareDefaults.shareNow(carContext) }.getOrNull()
+            when {
+                o == null -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
+                o.nobody -> {
+                    CarToast.makeText(carContext, R.string.share_nobody, CarToast.LENGTH_LONG).show()
+                    screenManager.push(ShareScreen(carContext))
+                }
+                o.active + o.invited > 0 -> {
+                    askNotificationsOnce(carContext)
+                    CarToast.makeText(carContext, carContext.getString(R.string.shared_with_n, o.active + o.invited), CarToast.LENGTH_SHORT).show()
+                }
+                o.limited -> CarToast.makeText(carContext, R.string.invites_limited, CarToast.LENGTH_LONG).show()
+                else -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
+            }
         }
     }
 

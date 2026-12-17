@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.location.ShareDefaults
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -169,7 +170,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited).collect { invalidate() }
+                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.connections).collect { invalidate() }
             }
         }
     }
@@ -198,6 +199,24 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 )
             }
+            .addItem(
+                // Who ▶ on the main screen shares with: everyone connected, minus anyone switched off.
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.share_with_title))
+                    .addText(
+                        ConvoyBackend.connections.value.let { all ->
+                            val on = ShareDefaults.audience(carContext).size
+                            when {
+                                all.isEmpty() -> carContext.getString(R.string.share_with_nobody)
+                                on == all.size -> carContext.getString(R.string.share_with_everyone, on)
+                                else -> carContext.getString(R.string.share_with_some, on, all.size)
+                            }
+                        }
+                    )
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(ShareScreen(carContext)) }
+                    .build()
+            )
             .addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.followers_title))
