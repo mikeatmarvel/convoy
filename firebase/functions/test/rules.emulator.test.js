@@ -13,7 +13,7 @@ const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
 
 test("database rules in the emulator", { skip: host ? false : "emulator not running (npm run test:emulator)" }, async (t) => {
   const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
-  const { ref, get, set } = require("firebase/database");
+  const { ref, get, set, query, orderByKey, startAt, endAt, limitToFirst } = require("firebase/database");
   const [hostname, port] = host.split(":");
 
   const env = await initializeTestEnvironment({
@@ -33,6 +33,7 @@ test("database rules in the emulator", { skip: host ? false : "emulator not runn
         uB: { acct: "B", kind: "aaos" }, uC: { acct: "C", kind: "iphone" },
       },
       handles: { antaranfamily: "A" },
+      search: { "antaranfamily~A": { a: "A", h: "antaranfamily", f: "Michael", n: 2 }, "michael~A": { a: "A", h: "antaranfamily", f: "Michael", n: 2 } },
       profiles: { A: { handle: "antaranfamily", driverFirst: "Michael", followers: 2, following: 1 } },
       accounts: { A: { handle: "antaranfamily", activeDriver: "d1", createdAt: NOW } },
       vehicle: { A: { make: "Nissan", model: "Rogue", year: 2026 } },
@@ -67,6 +68,16 @@ test("database rules in the emulator", { skip: host ? false : "emulator not runn
   await t.test("published positions are readable only by the car's own devices", async () => {
     await assertSucceeds(read("uA2", "publish/A"));
     await assertFails(read("uB", "publish/A"));
+  });
+
+  await t.test("search: bounded prefix queries only", async () => {
+    const q = (uid, n) => get(query(ref(dbAs(uid), "search"), orderByKey(), startAt("mi"), endAt("mi\uf8ff"), limitToFirst(n)));
+    const snap = await assertSucceeds(q("uC", 20));
+    if (!snap.child("michael~A").exists()) throw new Error("prefix query returned nothing");
+    await assertFails(q("uC", 500));
+    await assertFails(q(null, 20));
+    await assertFails(read("uC", "search"));
+    await assertFails(write("uC", "search/x~C", { a: "C", h: "x" }));
   });
 
   await t.test("knowing a handle grants nothing private", async () => {

@@ -445,3 +445,24 @@ test("+1 hour extends 1-hour shares, not past the 12-hour cap; This drive shares
   const capped = (await db.dump(`grants/${A}/${B}`)).expiresAt;
   assert.equal(capped, (await db.dump(`sessions/${A}`)).startedAt + LIMITS.maxDriveMs);
 });
+
+test("search index: handle, handle parts and first name; never the last name; follows a rename", async () => {
+  const { core, db, A, C } = await threeCars();
+  assert.equal(await core.backfillSearch(), true);
+  assert.equal(await core.backfillSearch(), false, "runs once");
+  const keys = Object.keys((await db.ref("search").get()).val() || {});
+  assert.ok(keys.includes(`antaranfamily~${A}`));
+  assert.ok(keys.includes(`michael~${A}`));
+  assert.ok(keys.includes(`carol,car~${C}`), "dots stored as commas");
+  assert.ok(keys.includes(`car~${C}`), "part after the dot");
+  assert.ok(!keys.some((k) => k.startsWith("x~")), "no last names");
+  const entry = (await db.ref(`search/michael~${A}`).get()).val();
+  assert.deepEqual(Object.keys(entry).sort(), ["a", "f", "h", "n"]);
+
+  const before = (await db.ref(`profiles/${A}`).get()).val();
+  await core.setName("uA", { firstName: "Mike", lastName: "Y" });
+  const after = (await db.ref(`profiles/${A}`).get()).val();
+  await core.onProfile(A, before, after);
+  assert.equal((await db.ref(`search/michael~${A}`).get()).val(), null, "old name token removed");
+  assert.equal((await db.ref(`search/mike~${A}`).get()).val().h, "antaranfamily");
+});

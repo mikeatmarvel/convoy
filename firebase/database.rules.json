@@ -401,6 +401,14 @@
     "rateLimits": {
       ".read": false,
       ".write": false
+    },
+    "search": {
+      ".read": "auth != null && query.orderByKey == true && query.limitToFirst <= 20",
+      ".write": false
+    },
+    "meta": {
+      ".read": false,
+      ".write": false
     }
   }
 }

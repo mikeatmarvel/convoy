@@ -54,6 +54,11 @@ exports.onPublish = onValueWritten("/publish/{acct}", async (event) => {
   await getCore().onPublish(event.params.acct, event.data.after.val());
 });
 
+// Keeps the public search index (search/) in step with profiles.
+exports.onProfile = onValueWritten("/profiles/{acct}", async (event) => {
+  await getCore().onProfile(event.params.acct, event.data.before.val(), event.data.after.val());
+});
+
 // Expire grants, end silent or over-long drives, prune old records.
 exports.sweep = onSchedule("every 1 minutes", async () => {
   await getCore().sweep();

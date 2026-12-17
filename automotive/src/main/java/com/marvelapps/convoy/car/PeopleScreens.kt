@@ -1,5 +1,9 @@
 package com.marvelapps.convoy.car
 
+import androidx.core.content.ContextCompat
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -23,6 +27,7 @@ import com.marvelapps.convoy.R
 import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.data.Freshness
 import com.marvelapps.convoy.location.LocationShareService
+import com.marvelapps.convoy.location.ShareActions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.merge
@@ -32,41 +37,68 @@ import java.util.Date
 
 private val CarContext.brand get() = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
 
-/** Find a car by @name. The car's keyboard works only while parked; the host enforces that. */
+/**
+ * Find people, typeahead style (how Instagram and X do it):
+ *  - Every keystroke answers at once from people this car already knows (follows, followers,
+ *    sharers), whose profiles are already in memory.
+ *  - The public search index is asked in parallel, straight from the database (no function), and
+ *    each answer is cached by prefix. Once a prefix came back complete, longer prefixes are
+ *    filtered from it locally, so typing on and backspacing never wait on the network.
+ *  - Ranked by relationship first (mutual, following, follows you), then exact match, then
+ *    followers. With nothing typed, it suggests people to follow back and people you follow.
+ * The car's keyboard works only while parked; the host enforces that.
+ */
 class FindScreen(carContext: CarContext) : Screen(carContext) {
     private var query = ""
-    private var results: List<ConvoyBackend.SearchResult> = emptyList()
-    private var loading = false
-    private var searchJob: Job? = null
+    private val cache = HashMap<String, List<ConvoyBackend.IndexHit>>()
+    private var fetchJob: Job? = null
+
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.following, ConvoyBackend.followers, ConvoyBackend.profiles, ConvoyBackend.blocked)
+                    .collect { invalidate() }
+            }
+        }
+    }
 
     override fun onGetTemplate(): Template {
         val callback = object : SearchTemplate.SearchCallback {
-            override fun onSearchTextChanged(text: String) = search(text, delayMs = 350)
-            override fun onSearchSubmitted(text: String) = search(text, delayMs = 0)
+            override fun onSearchTextChanged(text: String) = onType(text)
+            override fun onSearchSubmitted(text: String) = onType(text)
         }
         val builder = SearchTemplate.Builder(callback)
             .setHeaderAction(Action.BACK)
             .setSearchHint(carContext.getString(R.string.find_hint))
             .setInitialSearchText(query)
-            // Not by default: on some head units (and the AAOS emulator) the host asks for the keyboard before
-                // its surface has input focus, the request is dropped ("view is not served") and it never retries.
-                // Tapping the search bar asks again once the surface is focused, which works everywhere.
-                .setShowKeyboardByDefault(false)
-        if (loading) return builder.setLoading(true).build()
+            // Not by default: on some head units (and the AAOS emulator) the host asks for the keyboard
+            // before its surface has input focus, the request is dropped and never retried. Tapping
+            // the search bar asks again once the surface is focused, which works everywhere.
+            .setShowKeyboardByDefault(false)
+
+        val token = ConvoyBackend.searchToken(query)
+        val rows = if (token.isEmpty()) suggestions() else ranked(token)
         val list = ItemList.Builder().setNoItemsMessage(
-            carContext.getString(if (query.trim().removePrefix("@").length < 2) R.string.find_type_more else R.string.find_empty)
+            carContext.getString(
+                when {
+                    token.isEmpty() -> R.string.find_type_more
+                    fetchJob?.isActive == true -> R.string.find_searching
+                    else -> R.string.find_empty
+                }
+            )
         )
-        results.forEach { r ->
+        rows.take(MAX_ROWS).forEach { r ->
             val followers = carContext.resources.getQuantityString(R.plurals.followers_count, r.followers, r.followers)
             val relation = when {
                 r.following && r.followsYou -> carContext.getString(R.string.connected)
                 r.followsYou -> carContext.getString(R.string.follows_you)
+                r.following -> carContext.getString(R.string.following_label)
                 else -> null
             }
             list.addItem(
                 Row.Builder()
                     .setTitle("@${r.handle}")
-                    .addText(listOfNotNull(r.driverFirst, followers, relation).joinToString(" · "))
+                    .addText(listOfNotNull(r.driverFirst, relation, followers).joinToString(" · "))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(ProfileScreen(carContext, r)) }
                     .build()
@@ -75,25 +107,118 @@ class FindScreen(carContext: CarContext) : Screen(carContext) {
         return builder.setItemList(list.build()).build()
     }
 
-    private fun search(text: String, delayMs: Long) {
+    private fun onType(text: String) {
         query = text
-        searchJob?.cancel()
-        if (text.trim().removePrefix("@").length < 2) { results = emptyList(); invalidate(); return }
-        searchJob = lifecycleScope.launch {
-            delay(delayMs)
-            loading = results.isEmpty(); if (loading) invalidate()
-            results = runCatching { ConvoyBackend.search(text) }.getOrElse {
-                CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show(); emptyList()
-            }
-            loading = false
-            invalidate()
+        val token = ConvoyBackend.searchToken(text)
+        invalidate() // local answers right away
+        if (token.isEmpty() || covered(token) != null) { fetchJob?.cancel(); return }
+        fetchJob?.cancel()
+        fetchJob = lifecycleScope.launch {
+            delay(DEBOUNCE_MS)
+            val hits = runCatching { ConvoyBackend.searchIndex(token) }.getOrNull()
+            if (hits != null) cache[token] = hits
+            if (ConvoyBackend.searchToken(query) == token || hits == null) invalidate()
         }
+    }
+
+    /** Index hits for [token] without asking the network: cached exactly, or narrowed from a complete shorter prefix. */
+    private fun covered(token: String): List<ConvoyBackend.IndexHit>? {
+        cache[token]?.let { return it }
+        for (n in token.length - 1 downTo 1) {
+            val shorter = cache[token.substring(0, n)] ?: continue
+            if (shorter.size < ConvoyBackend.INDEX_PAGE) return shorter.filter { it.token.startsWith(token) }
+        }
+        return null
+    }
+
+    /** Best known index hits for [token] while a lookup is in flight: the closest cached prefix, narrowed. */
+    private fun bestEffort(token: String): List<ConvoyBackend.IndexHit> {
+        covered(token)?.let { return it }
+        for (n in token.length - 1 downTo 1) {
+            val shorter = cache[token.substring(0, n)] ?: continue
+            return shorter.filter { it.token.startsWith(token) }
+        }
+        return emptyList()
+    }
+
+    private fun ranked(token: String): List<ConvoyBackend.SearchResult> {
+        val me = (ConvoyBackend.account.value as? ConvoyBackend.Account.Ready)?.acct
+        val blocked = ConvoyBackend.blocked.value
+        val byAcct = LinkedHashMap<String, ConvoyBackend.SearchResult>()
+        // People already known: matched on the @name, its parts, or the first name.
+        ConvoyBackend.knownPeople().forEach { (acct, p) ->
+            if (matches(token, p.handle, p.driverFirst)) byAcct[acct] = result(acct, p.handle, p.driverFirst, p.followers)
+        }
+        bestEffort(token).forEach { h ->
+            if (h.acct !in byAcct) byAcct[h.acct] = result(h.acct, h.handle, h.driverFirst, h.followers)
+        }
+        val exact = token.replace(',', '.')
+        return byAcct.values
+            .filter { it.acct != me && it.acct !in blocked }
+            .sortedWith(
+                compareByDescending<ConvoyBackend.SearchResult> { it.handle == exact }
+                    .thenByDescending { relationScore(it) }
+                    .thenByDescending { it.handle.startsWith(exact) }
+                    .thenByDescending { it.followers }
+                    .thenBy { it.handle }
+            )
+    }
+
+    private fun suggestions(): List<ConvoyBackend.SearchResult> {
+        val blocked = ConvoyBackend.blocked.value
+        return ConvoyBackend.knownPeople()
+            .filter { (acct, _) -> acct !in blocked && (acct in ConvoyBackend.followers.value || acct in ConvoyBackend.following.value) }
+            .map { (acct, p) -> result(acct, p.handle, p.driverFirst, p.followers) }
+            // Follow-backs first: someone who follows you and you don't follow yet.
+            .sortedWith(compareByDescending<ConvoyBackend.SearchResult> { it.followsYou && !it.following }.thenBy { it.handle })
+    }
+
+    private fun matches(token: String, handle: String, first: String?): Boolean {
+        val h = ConvoyBackend.searchToken(handle)
+        if (h.startsWith(token)) return true
+        if (h.split(',', '_').drop(1).any { it.startsWith(token) }) return true
+        val f = first?.let { ConvoyBackend.searchToken(it.replace(" ", "")) } ?: return false
+        if (f.startsWith(token)) return true
+        return first.split(' ').any { ConvoyBackend.searchToken(it).startsWith(token) }
+    }
+
+    private fun result(acct: String, handle: String, first: String?, followers: Int) = ConvoyBackend.SearchResult(
+        acct, handle, first, followers,
+        following = acct in ConvoyBackend.following.value,
+        followsYou = acct in ConvoyBackend.followers.value,
+    )
+
+    private fun relationScore(r: ConvoyBackend.SearchResult) = when {
+        r.following && r.followsYou -> 3
+        r.following -> 2
+        r.followsYou -> 1
+        else -> 0
+    }
+
+    private companion object {
+        const val DEBOUNCE_MS = 90L
+        const val MAX_ROWS = 12
     }
 }
 
 /** A car's public profile: @name, who's driving, followers. Follow, unfollow, and share once connected. */
 class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.SearchResult) : Screen(carContext) {
     private var busy = false
+
+    init {
+        // Follow state comes from this car's live lists, so it is right everywhere at once.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                merge(ConvoyBackend.following, ConvoyBackend.followers).collect {
+                    car = car.copy(
+                        following = car.acct in ConvoyBackend.following.value,
+                        followsYou = car.acct in ConvoyBackend.followers.value,
+                    )
+                    invalidate()
+                }
+            }
+        }
+    }
 
     override fun onGetTemplate(): Template {
         if (busy) {
@@ -142,18 +267,17 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
     }
 
     private fun toggleFollow() {
-        if (busy) return
-        busy = true
+        // Shows at once; ConvoyBackend undoes it if the server says no.
+        val follow = !(car.acct in ConvoyBackend.following.value)
+        car = car.copy(following = follow, followers = (car.followers + if (follow) 1 else -1).coerceAtLeast(0))
         invalidate()
         lifecycleScope.launch {
-            val follow = !car.following
             runCatching { if (follow) ConvoyBackend.follow(car.acct) else ConvoyBackend.unfollow(car.acct) }
-                .onSuccess {
-                    car = car.copy(following = follow, followers = (car.followers + if (follow) 1 else -1).coerceAtLeast(0))
+                .onFailure {
+                    car = car.copy(following = !follow, followers = (car.followers + if (follow) -1 else 1).coerceAtLeast(0))
+                    CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show()
+                    invalidate()
                 }
-                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show() }
-            busy = false
-            invalidate()
         }
     }
 }
@@ -166,8 +290,9 @@ class ShareScreen(
     carContext: CarContext,
     private val preselect: String? = null,
     private val preselectHandle: String? = null,
+    initialScope: String = "drive",
 ) : Screen(carContext) {
-    private var scope = "drive"
+    private var scope = initialScope
     private val picked = mutableSetOf<String>().apply { preselect?.let { add(it) } }
     private var busy = false
 
@@ -229,6 +354,20 @@ class ShareScreen(
         return builder.build()
     }
 
+    /**
+     * The notification carries the quick share buttons, so after the first share (the moment it
+     * becomes useful) ask once to show notifications. Never asked again.
+     */
+    private fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val perm = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(carContext, perm) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = carContext.getSharedPreferences("consent", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("notif_asked", false)) return
+        prefs.edit().putBoolean("notif_asked", true).apply()
+        runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
+    }
+
     private fun share() {
         val who = (picked - ConvoyBackend.blocked.value).toList()
         if (who.isEmpty()) { CarToast.makeText(carContext, R.string.share_pick, CarToast.LENGTH_SHORT).show(); return }
@@ -240,7 +379,10 @@ class ShareScreen(
                     val active = results.values.count { it == "active" }
                     val invited = results.values.count { it == "invited" }
                     if (active + invited > 0) {
+                        // The notification's "Share this drive" / "Share 1 hour" reuse these people.
+                        ShareActions.remember(carContext, who)
                         LocationShareService.start(carContext)
+                        askNotificationsOnce()
                         CarToast.makeText(
                             carContext,
                             if (invited > 0) carContext.getString(R.string.invite_sent) else carContext.getString(R.string.shared_with_n, active),

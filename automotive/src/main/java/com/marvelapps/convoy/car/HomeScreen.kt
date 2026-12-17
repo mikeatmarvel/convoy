@@ -311,9 +311,10 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         shared.forEach { s ->
             val p = profiles[s.owner]
             val who = listOfNotNull(p?.at, s.driverFirst).joinToString(" · ").ifBlank { "…" }
+            // Convoy's own badge: their color and the first letters of their @name (the car's map
+            // allows no longer label, and no color with an image marker).
             val placeMarker = PlaceMarker.Builder()
-                .setIcon(icon(R.drawable.ic_car, brand), PlaceMarker.TYPE_ICON)
-                .setColor(brand)
+                .setIcon(MapPins.person(s.owner, p?.handle), PlaceMarker.TYPE_IMAGE)
                 .build()
             val place = Place.Builder(CarLocation.create(s.lat, s.lng))
                 .setMarker(placeMarker)
@@ -375,10 +376,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             .setOnContentRefreshListener { invalidate() }
 
         ConvoyBackend.localFix.value?.let { fix ->
-            val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
             val anchorMarker = PlaceMarker.Builder()
-                .setIcon(icon(R.drawable.ic_car, brand), PlaceMarker.TYPE_ICON)
-                .setColor(brand)
+                .setIcon(MapPins.me(carContext), PlaceMarker.TYPE_IMAGE)
                 .build()
             val anchorPlace = Place.Builder(CarLocation.create(fix.latitude, fix.longitude))
                 .setMarker(anchorMarker)

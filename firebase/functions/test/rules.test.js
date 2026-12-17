@@ -94,3 +94,10 @@ test("clients can't write identity, follows or grants directly", () => {
   assert.equal(canWrite("uC", "/devices/uC", { acct: "A" }), false, "a device can't attach itself to another car");
   assert.equal(canWrite("uA", "/sessions/A/publisher", "uA2"), false);
 });
+
+test("the search index is read only through a bounded prefix query and never written by apps", () => {
+  assert.equal(canRead("uC", "/search"), false, "no dumping the whole index");
+  assert.equal(canRead(null, "/search"), false);
+  assert.equal(canWrite("uC", "/search/mallory~C", { a: "C", h: "mallory" }), false);
+  assert.equal(canRead("uC", "/meta"), false);
+});

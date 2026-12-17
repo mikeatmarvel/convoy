@@ -55,6 +55,9 @@ object ConvoyBackend {
         val followers: Int, val following: Boolean, val followsYou: Boolean,
     )
 
+    /** One entry of the public search index: what the app needs to draw a row, nothing private. */
+    data class IndexHit(val token: String, val acct: String, val handle: String, val driverFirst: String?, val followers: Int)
+
     /** A failed call, with the server's stable reason ("taken", "not-connection", …) when it gave one. */
     class CallFailed(val reason: String?, message: String?) : Exception(message)
 
@@ -253,7 +256,7 @@ object ConvoyBackend {
     }
 
     private fun watchProfiles() {
-        val wanted = _connections.value + _followers.value + _shared.value.keys + _grants.value.keys + _invited.value.keys +
+        val wanted = _connections.value + _following.value + _followers.value + _shared.value.keys + _grants.value.keys + _invited.value.keys +
             _invites.value.keys + _blocked.value
         (profileSubs.keys - wanted).forEach { gone ->
             profileSubs.remove(gone)?.invoke()
@@ -296,6 +299,42 @@ object ConvoyBackend {
         ))
     }
 
+    // ---- Search ------------------------------------------------------------------------------
+
+    /** Turns typed text into the index's token form: lowercase, no accents, "." stored as ",". */
+    fun searchToken(text: String): String {
+        val t = java.text.Normalizer.normalize(text.trim().removePrefix("@").lowercase(), java.text.Normalizer.Form.NFKD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .substringBefore(' ')
+        return t.filter { it.isLetterOrDigit() || it == '_' || it == '.' }.replace('.', ',')
+    }
+
+    const val INDEX_PAGE = 20
+
+    /**
+     * Prefix lookup straight on the public index (one database round trip, no function, no cold
+     * start). The database connection is already open, so this usually answers in well under 200 ms.
+     */
+    suspend fun searchIndex(token: String): List<IndexHit> {
+        if (token.isEmpty()) return emptyList()
+        val snap = db.getReference("search").orderByKey().startAt(token).endAt(token + "\uf8ff")
+            .limitToFirst(INDEX_PAGE).get().await()
+        return snap.children.mapNotNull { c ->
+            val key = c.key ?: return@mapNotNull null
+            IndexHit(
+                token = key.substringBeforeLast('~'),
+                acct = c.child("a").getValue(String::class.java) ?: return@mapNotNull null,
+                handle = c.child("h").getValue(String::class.java) ?: return@mapNotNull null,
+                driverFirst = c.child("f").getValue(String::class.java),
+                followers = (c.child("n").getValue(Long::class.java) ?: 0L).toInt(),
+            )
+        }
+    }
+
+    /** People this car already knows (follows, followers, sharers), with their profiles loaded. */
+    fun knownPeople(): Map<String, Profile> = _profiles.value
+
+    /** Old path through the searchHandle function; kept for reference and older servers. */
     suspend fun search(query: String): List<SearchResult> {
         val list = call("searchHandle", mapOf("query" to query))["results"] as? List<*> ?: return emptyList()
         return list.mapNotNull { r ->
@@ -311,8 +350,25 @@ object ConvoyBackend {
         }
     }
 
-    suspend fun follow(acct: String) { call("follow", mapOf("acct" to acct)) }
-    suspend fun unfollow(acct: String) { call("unfollow", mapOf("acct" to acct)) }
+    /**
+     * Follow and unfollow show straight away (like Instagram and X): the change is applied to this
+     * car's lists first and undone if the server refuses. The live listener then confirms it.
+     */
+    suspend fun follow(acct: String) = optimistic(acct, add = true) { call("follow", mapOf("acct" to acct)) }
+    suspend fun unfollow(acct: String) = optimistic(acct, add = false) { call("unfollow", mapOf("acct" to acct)) }
+
+    private suspend fun optimistic(acct: String, add: Boolean, work: suspend () -> Unit) {
+        val before = _following.value
+        _following.value = if (add) before + acct else before - acct
+        refreshConnections()
+        try {
+            work()
+        } catch (e: Exception) {
+            _following.value = if (add) _following.value - acct else _following.value + acct
+            refreshConnections()
+            throw e
+        }
+    }
 
     /** @return each recipient's result: "active", "invited", "unavailable" or "rate-limited". */
     suspend fun startShare(recipients: List<String>, scope: String): Map<String, String> {

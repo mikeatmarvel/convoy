@@ -82,7 +82,10 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     return { acct: d.acct, kind: d.kind };
   }
 
-  const isBlocked = async (a, b) => !!(await val(`blocks/${a}/${b}`)) || !!(await val(`blocks/${b}/${a}`));
+  const isBlocked = async (a, b) => {
+    const [ab, ba] = await Promise.all([val(`blocks/${a}/${b}`), val(`blocks/${b}/${a}`)]);
+    return !!ab || !!ba;
+  };
   const follows = async (a, b) => !!(await val(`follows/${a}/${b}`));
   const isConnection = async (a, b) => (await follows(a, b)) && (await follows(b, a));
 
@@ -177,17 +180,16 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     const key = handleKey(p);
     const snap = await db.ref("handles").orderByKey().startAt(key).endAt(`${key}`)
       .limitToFirst(LIMITS.searchResults + 1).get();
-    const found = Object.values(snap.val() || {});
-    const out = [];
-    for (const acct of found) {
-      if (acct === me || (await isBlocked(me, acct))) continue;
-      const prof = await val(`profiles/${acct}`);
-      if (!prof) continue;
-      out.push({
-        acct, handle: prof.handle, driverFirst: prof.driverFirst || null,
-        followers: prof.followers || 0, following: await follows(me, acct), followsYou: await follows(acct, me),
-      });
-    }
+    const found = Object.values(snap.val() || {}).filter((acct) => acct !== me);
+    // All lookups at once: one round of reads instead of five per result.
+    const rows = await Promise.all(found.map(async (acct) => {
+      const [blocked, prof, following, followsYou] = await Promise.all([
+        isBlocked(me, acct), val(`profiles/${acct}`), follows(me, acct), follows(acct, me),
+      ]);
+      if (blocked || !prof) return null;
+      return { acct, handle: prof.handle, driverFirst: prof.driverFirst || null, followers: prof.followers || 0, following, followsYou };
+    }));
+    const out = rows.filter(Boolean);
     return out.sort((a, b) => a.handle.localeCompare(b.handle)).slice(0, LIMITS.searchResults);
   }
 
@@ -195,9 +197,10 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     const { acct: me } = await accountOf(uid);
     if (typeof target !== "string" || !target) throw new ConvoyError("invalid-argument", "target");
     if (target === me) throw new ConvoyError("invalid-argument", "self", "That's you.");
-    if (!(await val(`profiles/${target}`))) throw new ConvoyError("not-found", "not-found", "Car not found.");
-    if (await isBlocked(me, target)) throw new ConvoyError("permission-denied", "unavailable", "You can't follow this car.");
-    if (!(await follows(me, target))) {
+    const [exists, blocked, already] = await Promise.all([val(`profiles/${target}`), isBlocked(me, target), follows(me, target)]);
+    if (!exists) throw new ConvoyError("not-found", "not-found", "Car not found.");
+    if (blocked) throw new ConvoyError("permission-denied", "unavailable", "You can't follow this car.");
+    if (!already) {
       await rateLimit(uid, "follow");
       const t = now();
       await db.ref().update({ [`follows/${me}/${target}`]: t, [`followers/${target}/${me}`]: t });
@@ -497,7 +500,62 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   }
 
   /** Runs every minute: expires grants, ends silent or over-long drives, prunes old records. */
+  // ---- Search index -------------------------------------------------------------------------
+  //
+  // `search/{token}~{acct}` = {a, h, f, n}: a public, read-only typeahead index the apps query
+  // directly (prefix on the key), so search answers in one database round trip with no function
+  // in the way. Tokens: the handle, each part of it after "." or "_", and the first name and its
+  // words. Last names are never indexed. Kept in step with profiles by the onProfile trigger.
+
+  function searchTokens(handle, first) {
+    const out = new Set();
+    const clean = (x) => String(x || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (handle) {
+      const h = clean(handle);
+      out.add(handleKey(h));
+      h.split(/[._]/).slice(1).forEach((part) => { if (part.length >= 2) out.add(handleKey(part)); });
+    }
+    if (first) {
+      const f = clean(first);
+      const whole = f.replace(/[^a-z0-9]/g, "");
+      if (whole) out.add(whole);
+      f.split(/[^a-z0-9]+/).forEach((w) => { if (w.length >= 2) out.add(w); });
+    }
+    return [...out].filter((t) => t && t.length <= 40);
+  }
+
+  function indexUpdates(acct, before, after) {
+    const updates = {};
+    const was = before && before.handle ? searchTokens(before.handle, before.driverFirst) : [];
+    const now_ = after && after.handle ? searchTokens(after.handle, after.driverFirst) : [];
+    for (const t of was) if (!now_.includes(t)) updates[`search/${t}~${acct}`] = null;
+    for (const t of now_) {
+      updates[`search/${t}~${acct}`] = { a: acct, h: after.handle, f: after.driverFirst || null, n: after.followers || 0 };
+    }
+    return updates;
+  }
+
+  /** Called whenever profiles/{acct} changes. */
+  async function onProfile(acct, before, after) {
+    const same = before && after && before.handle === after.handle && (before.driverFirst || null) === (after.driverFirst || null) &&
+      (before.followers || 0) === (after.followers || 0);
+    if (same) return;
+    const updates = indexUpdates(acct, before, after);
+    if (Object.keys(updates).length) await db.ref().update(updates);
+  }
+
+  /** One-time fill of the index for accounts made before it existed. */
+  async function backfillSearch() {
+    if (await val("meta/searchIndex")) return false;
+    const profiles = (await val("profiles")) || {};
+    const updates = { "meta/searchIndex": 1 };
+    for (const [acct, p] of Object.entries(profiles)) Object.assign(updates, indexUpdates(acct, null, p));
+    await db.ref().update(updates);
+    return true;
+  }
+
   async function sweep() {
+    await backfillSearch();
     const t = now();
     const ended = [];
     const sessions = (await val("sessions")) || {};
@@ -542,6 +600,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
+    onProfile, backfillSearch, searchTokens,
   };
 }
 

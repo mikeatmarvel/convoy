@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import com.marvelapps.convoy.R
 import com.marvelapps.convoy.ConvoyApp
 import com.marvelapps.convoy.data.ConvoyBackend
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -51,6 +52,12 @@ class LocationShareService : LifecycleService(), LocationListener {
             lifecycleScope.launch {
                 ConvoyBackend.uid.filterNotNull().first()
                 startUpdates()
+            }
+            // Keep the notification's buttons in step with sharing: start one, or +1 hour / Stop.
+            lifecycleScope.launch {
+                combine(ConvoyBackend.grants, ConvoyBackend.blocked) { g, _ -> g }.collect {
+                    getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+                }
             }
         }
         return START_STICKY
@@ -104,21 +111,40 @@ class LocationShareService : LifecycleService(), LocationListener {
 
     private fun buildNotification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
+        // Low, not min: min-importance notifications hide their buttons on most head units.
+        nm.deleteNotificationChannel(OLD_CHANNEL)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
         )
-        return NotificationCompat.Builder(this, CHANNEL)
+        val grants = ConvoyBackend.grants.value
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_car)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notif_text))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+        if (grants.isEmpty()) {
+            builder.setContentText(getString(R.string.notif_text))
+                .addAction(0, getString(R.string.notif_share_drive), ShareActions.pending(this, ShareActions.DRIVE))
+                .addAction(0, getString(R.string.notif_share_hour), ShareActions.pending(this, ShareActions.HOUR))
+        } else {
+            val hourly = grants.values.filter { it.scope == "hour" }
+            builder.setContentText(getString(if (hourly.isEmpty()) R.string.notif_sharing_drive else R.string.notif_sharing_hour, grants.size))
+            if (hourly.isNotEmpty()) {
+                // Counts down to the first 1-hour share ending.
+                builder.setShowWhen(true).setWhen(hourly.minOf { it.expiresAt })
+                    .setUsesChronometer(true).setChronometerCountDown(true)
+                    .addAction(0, getString(R.string.notif_add_hour), ShareActions.pending(this, ShareActions.EXTEND))
+            }
+            builder.addAction(0, getString(R.string.stop), ShareActions.pending(this, ShareActions.STOP))
+        }
+        return builder.build()
     }
 
     companion object {
         private const val TAG = "LocationShare"
-        private const val CHANNEL = "location_share"
+        private const val OLD_CHANNEL = "location_share"
+        private const val CHANNEL = "convoy_status"
         private const val NOTIF_ID = 42
         private const val MIN_INTERVAL_MS = 2_000L
         private const val MIN_DISTANCE_M = 10f

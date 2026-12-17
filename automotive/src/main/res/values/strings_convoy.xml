@@ -64,14 +64,23 @@
     <string name="list_summary">Sharing with %1$d · %2$d sharing with you</string>
     <string name="share">Share</string>
     <string name="stop">Stop</string>
+    <string name="notif_share_drive">Share this drive</string>
+    <string name="notif_share_hour">Share 1 hour</string>
+    <string name="notif_add_hour">+1 hour</string>
+    <string name="notif_sharing_drive">Sharing with %1$d · this drive</string>
+    <string name="notif_sharing_hour">Sharing with %1$d · 1 hour</string>
+    <string name="notif_added_hour">Added an hour</string>
+    <string name="notif_stopped">Stopped sharing</string>
     <string name="location_needed_title">Turn on location to share</string>
     <string name="location_needed_text">Convoy uses this car\'s location only while you share.</string>
     <string name="try_again">Something went wrong. Try again.</string>
 
     <!-- Find and profile -->
-    <string name="find_hint">Search by @name</string>
-    <string name="find_empty">No @name starts with that</string>
-    <string name="find_type_more">Type at least 2 characters</string>
+    <string name="find_hint">Search @name or first name</string>
+    <string name="find_empty">No one found</string>
+    <string name="find_type_more">Type a @name or first name</string>
+    <string name="find_searching">Searching…</string>
+    <string name="following_label">Following</string>
     <string name="follows_you">Follows you</string>
     <string name="connected">You follow each other</string>
     <string name="follow">Follow</string>

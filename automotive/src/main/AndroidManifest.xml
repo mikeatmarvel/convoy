@@ -76,6 +76,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Buttons on Convoy's notification (share this drive / 1 hour, +1 hour, stop) -->
+        <receiver
+            android:name=".location.ShareActionReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".location.BootReceiver"
             android:exported="true">
