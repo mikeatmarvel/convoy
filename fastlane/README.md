@@ -1,49 +1,64 @@
-# Publishing the car app to Google Play with fastlane
+fastlane documentation
+----
 
-The car app goes on Google Play's **Android Automotive OS** tracks. The Play API names them
-`automotive:internal`, `automotive:production` and so on, and the lanes here use those names.
+# Installation
 
-## One-time setup
+Make sure you have the latest version of the Xcode command line tools installed:
 
-1. **Install fastlane** (repo root): `bundle install` (needs Ruby; `brew install ruby` if `bundle` is missing).
-2. **Upload key.** Create one and keep it out of git:
-   ```bash
-   keytool -genkeypair -v -keystore ~/keys/convoy-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
-   ```
-   Then create `keystore.properties` at the repo root:
-   ```
-   storeFile=/Users/<you>/keys/convoy-upload.jks
-   storePassword=...
-   keyAlias=upload
-   keyPassword=...
-   ```
-   Back up the `.jks` and passwords. Play App Signing holds the real app signing key; this is only the upload key.
-3. **Service account for the Play API.**
-   - Google Cloud console → IAM → Service accounts → create `fastlane-convoy`, then Keys → Add key → JSON.
-   - Enable the **Google Play Android Developer API** for that Cloud project.
-   - Play Console → Users and permissions → Invite new user → the service account's email.
-     Give it access to Convoy with *Release apps to testing tracks*, *Release to production* and *Manage store presence*.
-   - Save the JSON as `fastlane/play-store-key.json` (git-ignored), or point `CONVOY_PLAY_KEY` at it.
-   - Check it: `bundle exec fastlane android check`.
-4. **In Play Console, by hand (the API can't do these):**
-   - Create the app *Convoy – Family Locator*, package `com.marvelapps.convoy`.
-   - Advanced settings → Form factors → Add form factor → **Android Automotive OS**, and choose the
-     **dedicated Android Automotive OS release track**.
-   - Upload the **first** bundle by hand to the Automotive OS internal testing track
-     (build it with `./gradlew :automotive:bundleRelease -Pconvoy.versionCode=1`). fastlane takes over from version 2.
-   - Fill in app content: privacy policy URL, Data safety, the background-location declaration and video,
-     content rating, target audience.
-   - Upload Automotive OS screenshots in the listing (fastlane can't upload car screenshots).
-
-## Every release
-
-```bash
-bundle exec fastlane android internal        # next version code, signed bundle, upload to automotive:internal
-bundle exec fastlane android promote         # internal → production at 20%; rollout:1.0 for everyone
-bundle exec fastlane android listing         # push text changes in fastlane/metadata
+```sh
+xcode-select --install
 ```
 
-While the app is still a draft in Play Console (before its first review), add `draft:true` to `internal`.
+For _fastlane_ installation instructions, see [Installing _fastlane_](https://docs.fastlane.tools/#installing-fastlane)
 
-Release notes for a build go in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`;
-`default.txt` is used when there isn't one.
+# Available Actions
+
+## Android
+
+### android internal
+
+```sh
+[bundle exec] fastlane android internal
+```
+
+Build and upload to the Android Automotive OS internal testing track
+
+### android all
+
+```sh
+[bundle exec] fastlane android all
+```
+
+Everything at once: build, upload to automotive:internal, and update the listing text, icon, feature graphic, phone screenshots and release notes
+
+### android promote
+
+```sh
+[bundle exec] fastlane android promote
+```
+
+Promote the current internal build to production, staged
+
+### android listing
+
+```sh
+[bundle exec] fastlane android listing
+```
+
+Upload the store listing: text, icon, feature graphic and phone screenshots
+
+### android check
+
+```sh
+[bundle exec] fastlane android check
+```
+
+Check the service account key and listing without changing anything
+
+----
+
+This README.md is auto-generated and will be re-generated every time [_fastlane_](https://fastlane.tools) is run.
+
+More information about _fastlane_ can be found on [fastlane.tools](https://fastlane.tools).
+
+The documentation of _fastlane_ can be found on [docs.fastlane.tools](https://docs.fastlane.tools).

@@ -24,3 +24,6 @@ fastlane/README.md.bak
 vendor/bundle/
 .bundle/
 store/assets-src/out/
+
+# Firebase emulator logs
+*-debug.log
