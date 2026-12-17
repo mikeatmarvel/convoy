@@ -403,8 +403,14 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 }.build()
             )
             strip.addAction(
-                if (sharing) Action.Builder().setTitle(carContext.getString(R.string.stop)).setOnClickListener { stopAll() }.build()
-                else Action.Builder().setTitle(carContext.getString(R.string.share)).setOnClickListener { openShare() }.build()
+                // The icon shows what a tap will do, not the current state: play starts sharing
+                // (brand blue, the primary action), stop ends it (danger red).
+                if (sharing) Action.Builder()
+                    .setIcon(icon(R.drawable.ic_stop, CarColor.createCustom(ConvoyTokens.DANGER, ConvoyTokens.DANGER_DARK)))
+                    .setOnClickListener { stopAll() }.build()
+                else Action.Builder()
+                    .setIcon(icon(R.drawable.ic_play, CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)))
+                    .setOnClickListener { openShare() }.build()
             )
         } else {
             strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_fit)).setOnClickListener { renderer.fitAll(animate = true) }.build())

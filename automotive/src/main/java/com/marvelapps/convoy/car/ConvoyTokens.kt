@@ -16,6 +16,10 @@ object ConvoyTokens {
     val BRAND = Color.parseColor("#1A73E8")
     val BRAND_DARK = Color.parseColor("#8AB4F8")
 
+    /** Destructive actions and errors (design token "danger"). */
+    val DANGER = Color.parseColor("#C5221F")
+    val DANGER_DARK = Color.parseColor("#F28B82")
+
     val INK_LIGHT = Color.parseColor("#1B1F24")
     val INK_DARK = Color.parseColor("#E8EAED")
     val SURFACE_LIGHT = Color.WHITE
