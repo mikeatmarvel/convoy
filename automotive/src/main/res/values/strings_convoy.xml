@@ -98,6 +98,7 @@
     <string name="share_with">With</string>
     <string name="share_none">No one to share with yet. Find someone by @name.</string>
     <string name="share_pick">Choose at least one person</string>
+    <string name="share_invited">Invited</string>
     <string name="shared_with_n">Sharing with %1$d</string>
     <string name="share_failed">Couldn\'t share. Try again.</string>
     <string name="sharing_with_title">Sharing with %1$d</string>

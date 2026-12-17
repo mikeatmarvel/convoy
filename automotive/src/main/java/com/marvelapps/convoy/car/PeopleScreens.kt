@@ -293,20 +293,30 @@ class ShareScreen(
     initialScope: String = "drive",
 ) : Screen(carContext) {
     private var scope = initialScope
-    private val picked = mutableSetOf<String>().apply { preselect?.let { add(it) } }
-    private var busy = false
+
+    /**
+     * Switches act the moment they are slid: on shares (or invites) right away, off stops. This
+     * holds what was just slid until the server's live lists catch up, so the switch never flickers.
+     */
+    private val pending = HashMap<String, Boolean>()
 
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.connections, ConvoyBackend.profiles, ConvoyBackend.shared).collect { invalidate() }
+                merge(
+                    ConvoyBackend.connections, ConvoyBackend.profiles, ConvoyBackend.shared,
+                    ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.blocked,
+                ).collect { invalidate() }
             }
         }
     }
 
+    /** Shared with now, or invited: what the switch shows unless a slide is still on its way. */
+    private fun isOn(acct: String) =
+        pending[acct] ?: (acct in ConvoyBackend.grants.value || acct in ConvoyBackend.invited.value)
+
     override fun onGetTemplate(): Template {
         val builder = ListTemplate.Builder().setTitle(carContext.getString(R.string.share_title)).setHeaderAction(Action.BACK)
-        if (busy) return builder.setLoading(true).build()
 
         fun scopeRow(value: String, title: Int, text: Int) = Row.Builder()
             .setTitle(carContext.getString(title)).addText(carContext.getString(text))
@@ -318,13 +328,14 @@ class ShareScreen(
             .build()
 
         val profiles = ConvoyBackend.profiles.value
-        // Connections, plus anyone sharing with this car (to share back), plus whoever was picked
-        // from a profile (they get an invite if they aren't a connection).
-        val candidates = ConvoyBackend.connections.value + ConvoyBackend.shared.value.keys + picked
+        // Connections, anyone sharing with this car (to share back), anyone already shared with or
+        // invited, and whoever was opened from a profile (they get an invite if not a connection).
+        val candidates = ConvoyBackend.connections.value + ConvoyBackend.shared.value.keys +
+            ConvoyBackend.grants.value.keys + ConvoyBackend.invited.value.keys + listOfNotNull(preselect)
         val people = (candidates - ConvoyBackend.blocked.value).mapNotNull { a ->
             val p = profiles[a] ?: if (a == preselect && preselectHandle != null) ConvoyBackend.Profile(preselectHandle, null, 0, 0) else null
             p?.let { a to it }
-        }.sortedBy { it.second.handle }
+        }.sortedWith(compareByDescending<Pair<String, ConvoyBackend.Profile>> { it.first == preselect }.thenBy { it.second.handle })
         val withList = ItemList.Builder()
         if (people.isEmpty()) {
             // No connections yet: say why, and offer Find.
@@ -336,22 +347,56 @@ class ShareScreen(
             )
         }
         people.forEach { (acct, p) ->
+            val invited = acct in ConvoyBackend.invited.value && pending[acct] == null
             withList.addItem(
                 Row.Builder()
                     .setTitle(p.at)
-                    .apply { p.driverFirst?.let { addText(it) } }
-                    .setToggle(Toggle.Builder { on -> if (on) picked += acct else picked -= acct }.setChecked(acct in picked).build())
+                    .apply {
+                        listOfNotNull(p.driverFirst, if (invited) carContext.getString(R.string.share_invited) else null)
+                            .takeIf { it.isNotEmpty() }?.let { addText(it.joinToString(" · ")) }
+                    }
+                    .setToggle(Toggle.Builder { on -> slide(acct, on) }.setChecked(isOn(acct)).build())
                     .build()
             )
         }
         builder.addSectionedList(SectionedItemList.create(forList, carContext.getString(R.string.share_for)))
         builder.addSectionedList(SectionedItemList.create(withList.build(), carContext.getString(R.string.share_with)))
+        // Everything already happened as it was slid; this just closes the screen.
         builder.setActionStrip(
             ActionStrip.Builder().addAction(
-                Action.Builder().setTitle(carContext.getString(R.string.share)).setOnClickListener { share() }.build()
+                Action.Builder().setTitle(carContext.getString(R.string.done)).setOnClickListener { screenManager.popToRoot() }.build()
             ).build()
         )
         return builder.build()
+    }
+
+    /** A switch was slid: share with (or invite) this person now, or stop sharing with them now. */
+    private fun slide(acct: String, on: Boolean) {
+        if (acct in ConvoyBackend.blocked.value) return
+        pending[acct] = on
+        invalidate()
+        lifecycleScope.launch {
+            if (on) {
+                val result = runCatching { ConvoyBackend.startShare(listOf(acct), scope)[acct] }.getOrNull()
+                when (result) {
+                    "active", "invited" -> {
+                        // The notification's "Share this drive" / "Share 1 hour" reuse these people.
+                        ShareActions.remember(carContext, ConvoyBackend.grants.value.keys + acct)
+                        LocationShareService.start(carContext)
+                        askNotificationsOnce()
+                        if (result == "invited") CarToast.makeText(carContext, R.string.invite_sent, CarToast.LENGTH_SHORT).show()
+                    }
+                    "rate-limited" -> CarToast.makeText(carContext, R.string.invites_limited, CarToast.LENGTH_LONG).show()
+                    else -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
+                }
+            } else {
+                runCatching { ConvoyBackend.stopShare(acct) }
+                    .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show() }
+            }
+            // Let the live lists decide from here (they have the server's answer by now, or soon).
+            pending.remove(acct)
+            invalidate()
+        }
     }
 
     /**
@@ -366,38 +411,6 @@ class ShareScreen(
         if (prefs.getBoolean("notif_asked", false)) return
         prefs.edit().putBoolean("notif_asked", true).apply()
         runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
-    }
-
-    private fun share() {
-        val who = (picked - ConvoyBackend.blocked.value).toList()
-        if (who.isEmpty()) { CarToast.makeText(carContext, R.string.share_pick, CarToast.LENGTH_SHORT).show(); return }
-        busy = true
-        invalidate()
-        lifecycleScope.launch {
-            runCatching { ConvoyBackend.startShare(who, scope) }
-                .onSuccess { results ->
-                    val active = results.values.count { it == "active" }
-                    val invited = results.values.count { it == "invited" }
-                    if (active + invited > 0) {
-                        // The notification's "Share this drive" / "Share 1 hour" reuse these people.
-                        ShareActions.remember(carContext, who)
-                        LocationShareService.start(carContext)
-                        askNotificationsOnce()
-                        CarToast.makeText(
-                            carContext,
-                            if (invited > 0) carContext.getString(R.string.invite_sent) else carContext.getString(R.string.shared_with_n, active),
-                            CarToast.LENGTH_LONG,
-                        ).show()
-                        screenManager.popToRoot()
-                        return@launch
-                    }
-                    val limited = results.values.any { it == "rate-limited" }
-                    CarToast.makeText(carContext, if (limited) R.string.invites_limited else R.string.share_failed, CarToast.LENGTH_LONG).show()
-                }
-                .onFailure { CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show() }
-            busy = false
-            invalidate()
-        }
     }
 }
 
