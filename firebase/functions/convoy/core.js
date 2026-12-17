@@ -58,7 +58,7 @@ const SECURE_URL = "https://convoy-c1dbd.web.app/s/";
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MAX_ACCOUNTS_PER_PHONE = 5;
 // Owner-approved: these @names were set up before phone verification existed.
-const PRESECURED = { mmoa1: "+13137174514" };
+const PRESECURED = { mmoa1: "+13137174514", angeloq: "+12489807858" };
 
 class ConvoyError extends Error {
   /** @param {string} code an HttpsError code  @param {string} reason a stable reason for clients */
