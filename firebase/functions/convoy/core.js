@@ -10,7 +10,7 @@
  * Paths (see database.rules.json for who can read what):
  *   handles/{handleKey}           acct                                    server only
  *   profiles/{acct}               { handle, driverFirst, followers, following }   any signed-in user
- *   accounts/{acct}               { handle, createdAt, reservedUntil, lastActiveAt, activeDriver }
+ *   accounts/{acct}               { handle, createdAt, secureBy | securedAt+phone, lastActiveAt, activeDriver }
  *   vehicle/{acct}                { make, model, year, source }
  *   drivers/{acct}/{driverId}     { first, last }
  *   devices/{uid}                 { acct, kind }          accountDevices/{acct}/{uid} { kind, linkedAt }
@@ -31,7 +31,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const LIMITS = {
-  reservationMs: 14 * DAY,   // an unverified @name is reserved this long before reminders start
+  secureMs: 10 * MINUTE,     // a new @name must be secured (phone verified) within this, or it's released
   silentMs: 10 * MINUTE,     // no position for this long ends the drive
   maxDriveMs: 12 * HOUR,     // hard cap on one sharing session
   hourShareMs: HOUR,
@@ -49,7 +49,16 @@ const RATE = {
   invite: [20, DAY],         // invites to people who aren't connections, per account
   report: [10, DAY],
   follow: [60, HOUR],
+  secure: [20, HOUR],        // new secure codes, per device
 };
+
+/** Where the car's QR code points: the web page that verifies a phone number for a code. */
+const SECURE_URL = "https://convoy-c1dbd.web.app/s/";
+// No 0/O, 1/I/L: codes are read off a car screen and may be typed by hand.
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const MAX_ACCOUNTS_PER_PHONE = 5;
+// Owner-approved: these @names were set up before phone verification existed.
+const PRESECURED = { mmoa1: "+13137174514" };
 
 class ConvoyError extends Error {
   /** @param {string} code an HttpsError code  @param {string} reason a stable reason for clients */
@@ -73,7 +82,13 @@ function cleanVehicle(v, now) {
   return { make, model, year, source: v.source === "car" ? "car" : "manual" };
 }
 
-function makeCore({ db, now = () => Date.now(), newId }) {
+function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
+  const makeCode = randomCode || (() => {
+    const crypto = require("node:crypto");
+    let c = "";
+    for (let i = 0; i < 8; i++) c += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+    return c;
+  });
   const val = async (path) => (await db.ref(path).get()).val();
 
   async function accountOf(uid) {
@@ -105,6 +120,9 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   }
 
   async function bump(path, by) {
+    // Never recreate a deleted profile just to count on it.
+    const parent = path.split("/").slice(0, 2).join("/");
+    if (!(await val(parent))) return;
     await db.ref(path).transaction((cur) => Math.max(0, (Number(cur) || 0) + by));
   }
 
@@ -144,7 +162,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
     const driverId = newId();
     await db.ref().update({
       [`accounts/${acct}`]: {
-        handle: n.handle, createdAt: t, reservedUntil: t + LIMITS.reservationMs, lastActiveAt: t, activeDriver: driverId,
+        handle: n.handle, createdAt: t, secureBy: t + LIMITS.secureMs, lastActiveAt: t, activeDriver: driverId,
       },
       [`profiles/${acct}`]: { handle: n.handle, driverFirst: first || null, followers: 0, following: 0 },
       [`vehicle/${acct}`]: cleanVehicle(input.vehicle, t),
@@ -167,6 +185,144 @@ function makeCore({ db, now = () => Date.now(), newId }) {
       [`profiles/${acct}/driverFirst`]: first || null,
     });
     return { firstName: first || null };
+  }
+
+  // ---- Securing an @name ---------------------------------------------------------------------
+  //
+  // A new @name must be secured within 10 minutes: the car shows a QR code, the driver's phone
+  // opens it and verifies a phone number by SMS. Unsecured accounts are released by the sweep:
+  // the @name becomes free again and everything about the account is deleted.
+  //
+  //   accounts/{acct}  { secureBy } until secured, then { securedAt, phone }   (phone stays private)
+  //   secureCodes/{code}  { acct, expiresAt }     phones/{phoneKey}/{acct}  ts      server only
+
+  /** A code (and its link) for the car to show as a QR code. Reuses a live one. */
+  async function startSecure(uid) {
+    const { acct } = await accountOf(uid);
+    const account = (await val(`accounts/${acct}`)) || {};
+    if (account.securedAt) return { secured: true };
+    const t = now();
+    if (account.secureCode) {
+      const existing = await val(`secureCodes/${account.secureCode}`);
+      if (existing && existing.acct === acct && existing.expiresAt > t) {
+        return { secured: false, code: account.secureCode, url: SECURE_URL + account.secureCode, secureBy: account.secureBy || null };
+      }
+    }
+    await rateLimit(uid, "secure");
+    let code = null;
+    for (let i = 0; i < 5 && !code; i++) {
+      const c = makeCode();
+      const tx = await db.ref(`secureCodes/${c}`).transaction((cur) => (cur ? undefined : { acct, expiresAt: (account.secureBy || t + LIMITS.secureMs) }));
+      if (tx.committed) code = c;
+    }
+    if (!code) throw new ConvoyError("unavailable", "try-again", "Try again.");
+    await db.ref(`accounts/${acct}/secureCode`).set(code);
+    return { secured: false, code, url: SECURE_URL + code, secureBy: account.secureBy || null };
+  }
+
+  /**
+   * Called from the web page by a phone signed in with a verified phone number.
+   * @param {{uid: string, phone: string|undefined}} who
+   */
+  async function completeSecure(who, rawCode) {
+    if (!who || !who.phone) throw new ConvoyError("unauthenticated", "phone-required", "Verify your phone number first.");
+    const code = String(rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code) throw new ConvoyError("invalid-argument", "bad-code", "That code isn't valid.");
+    const t = now();
+    const entry = await val(`secureCodes/${code}`);
+    if (!entry || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That code has expired. Show a new one on the car.");
+    const account = await val(`accounts/${entry.acct}`);
+    if (!account) throw new ConvoyError("not-found", "released", "That @name was released. Pick it again on the car.");
+    const phoneKey = who.phone.replace(/[^0-9+]/g, "").replace("+", "p");
+    if (!account.securedAt) {
+      const owned = Object.keys((await val(`phones/${phoneKey}`)) || {});
+      if (!owned.includes(entry.acct) && owned.length >= MAX_ACCOUNTS_PER_PHONE) {
+        throw new ConvoyError("resource-exhausted", "too-many", "This phone number already secures the most @names allowed.");
+      }
+      await db.ref().update({
+        [`accounts/${entry.acct}/securedAt`]: t,
+        [`accounts/${entry.acct}/phone`]: who.phone,
+        [`accounts/${entry.acct}/secureBy`]: null,
+        [`accounts/${entry.acct}/secureCode`]: null,
+        [`phones/${phoneKey}/${entry.acct}`]: t,
+        [`secureCodes/${code}`]: null,
+      });
+    }
+    return { handle: account.handle, secured: true };
+  }
+
+  /**
+   * Accounts secured by the owner's say-so before the web page existed: @handle → phone number.
+   * Applied once each by the sweep (marked in meta/presecured).
+   */
+  async function applyPresecured() {
+    for (const [handle, phone] of Object.entries(PRESECURED)) {
+      if (await val(`meta/presecured/${handleKey(handle)}`)) continue;
+      const acct = await val(`handles/${handleKey(handle)}`);
+      const t = now();
+      const updates = { [`meta/presecured/${handleKey(handle)}`]: t };
+      if (acct && (await val(`accounts/${acct}`))) {
+        Object.assign(updates, {
+          [`accounts/${acct}/securedAt`]: t, [`accounts/${acct}/phone`]: phone, [`accounts/${acct}/secureBy`]: null,
+          [`phones/${phone.replace("+", "p")}/${acct}`]: t,
+        });
+      }
+      await db.ref().update(updates);
+    }
+  }
+
+  /** Deletes an account and frees its @name. Used for @names not secured in time. */
+  async function releaseAccount(acct, reason = "not-secured") {
+    const account = await val(`accounts/${acct}`);
+    if (!account) return false;
+    const t = now();
+    const [profile, devices, following, followers, grants, incoming] = await Promise.all([
+      val(`profiles/${acct}`), val(`accountDevices/${acct}`), val(`follows/${acct}`), val(`followers/${acct}`),
+      val(`grants/${acct}`), val(`incoming/${acct}`),
+    ]);
+    if (await val(`sessions/${acct}`)) await endSession(acct, "released");
+    const updates = {
+      [`accounts/${acct}`]: null, [`profiles/${acct}`]: null, [`vehicle/${acct}`]: null, [`drivers/${acct}`]: null,
+      [`accountDevices/${acct}`]: null, [`follows/${acct}`]: null, [`followers/${acct}`]: null, [`blocks/${acct}`]: null,
+      [`grants/${acct}`]: null, [`incoming/${acct}`]: null, [`feeds/${acct}`]: null, [`publish/${acct}`]: null,
+      [`endedSessions/${acct}`]: null, [`releasedAccounts/${acct}`]: { handle: account.handle, reason, at: t },
+    };
+    if (account.handle && (await val(`handles/${handleKey(account.handle)}`)) === acct) updates[`handles/${handleKey(account.handle)}`] = null;
+    if (account.secureCode) updates[`secureCodes/${account.secureCode}`] = null;
+    for (const uid of Object.keys(devices || {})) updates[`devices/${uid}`] = null;
+    for (const target of Object.keys(following || {})) updates[`followers/${target}/${acct}`] = null;
+    for (const src of Object.keys(followers || {})) updates[`follows/${src}/${acct}`] = null;
+    for (const viewer of Object.keys(grants || {})) { updates[`incoming/${viewer}/${acct}`] = null; updates[`feeds/${viewer}/${acct}`] = null; }
+    for (const owner of Object.keys(incoming || {})) updates[`grants/${owner}/${acct}`] = null;
+    if (profile) Object.assign(updates, indexUpdates(acct, profile, null));
+    await db.ref().update(updates);
+    await Promise.all([
+      ...Object.keys(following || {}).map((target) => bump(`profiles/${target}/followers`, -1)),
+      ...Object.keys(followers || {}).map((src) => bump(`profiles/${src}/following`, -1)),
+    ]);
+    return true;
+  }
+
+  /**
+   * Releases accounts past their secure window. The window never runs while the account is
+   * sharing: it's paused (secureBy cleared) and starts again, a full 10 minutes, once sharing
+   * ends. Accounts from before the rule get their first window the same way.
+   */
+  async function releaseUnsecured() {
+    const t = now();
+    await applyPresecured();
+    const [accounts, sessions] = await Promise.all([val("accounts"), val("sessions")]);
+    const released = [];
+    const updates = {};
+    for (const [acct, a] of Object.entries(accounts || {})) {
+      if (!a || a.securedAt) continue;
+      const sharing = !!(sessions && sessions[acct]);
+      if (sharing) { if (a.secureBy) updates[`accounts/${acct}/secureBy`] = null; continue; }
+      if (!a.secureBy) { updates[`accounts/${acct}/secureBy`] = t + LIMITS.secureMs; continue; }
+      if (a.secureBy <= t) { await releaseAccount(acct); released.push(acct); }
+    }
+    if (Object.keys(updates).length) await db.ref().update(updates);
+    return released;
   }
 
   // ---- Following ---------------------------------------------------------------------------
@@ -556,6 +712,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
 
   async function sweep() {
     await backfillSearch();
+    await releaseUnsecured();
     const t = now();
     const ended = [];
     const sessions = (await val("sessions")) || {};
@@ -600,7 +757,7 @@ function makeCore({ db, now = () => Date.now(), newId }) {
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens,
+    onProfile, backfillSearch, searchTokens, startSecure, completeSecure, releaseAccount, releaseUnsecured,
   };
 }
 

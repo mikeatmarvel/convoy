@@ -58,6 +58,14 @@ object ConvoyBackend {
     /** One entry of the public search index: what the app needs to draw a row, nothing private. */
     data class IndexHit(val token: String, val acct: String, val handle: String, val driverFirst: String?, val followers: Int)
 
+    /**
+     * Whether this car's @name is secured (a phone number verified). [secureBy] is when an unsecured
+     * @name is released; null while sharing (the clock starts again when sharing ends).
+     */
+    data class Security(val secured: Boolean, val secureBy: Long?)
+
+    data class SecureCode(val code: String, val url: String)
+
     /** A failed call, with the server's stable reason ("taken", "not-connection", …) when it gave one. */
     class CallFailed(val reason: String?, message: String?) : Exception(message)
 
@@ -69,6 +77,9 @@ object ConvoyBackend {
 
     private val _account = MutableStateFlow<Account>(Account.Loading)
     val account: StateFlow<Account> = _account
+
+    private val _security = MutableStateFlow<Security?>(null)
+    val security: StateFlow<Security?> = _security
 
     private val _profile = MutableStateFlow<Profile?>(null)
     val profile: StateFlow<Profile?> = _profile
@@ -166,6 +177,7 @@ object ConvoyBackend {
         profileSubs.values.forEach { it() }
         profileSubs.clear()
         _profile.value = null
+        _security.value = null
         _following.value = emptySet(); _followers.value = emptySet(); _connections.value = emptySet()
         _grants.value = emptyMap(); _invited.value = emptyMap(); _invites.value = emptyMap(); _blocked.value = emptySet()
         _session.value = null; _shared.value = emptyMap(); _profiles.value = emptyMap()
@@ -175,6 +187,12 @@ object ConvoyBackend {
         accountSubs = listOf(
             listen(db.getReference("profiles/$acct")) { s -> _profile.value = parseProfile(s) },
             listen(db.getReference("accounts/$acct/activeDriver")) { s -> activeDriver = s.getValue(String::class.java); refreshMyName() },
+            listen(db.getReference("accounts/$acct")) { s ->
+                _security.value = if (!s.exists()) null else Security(
+                    secured = s.child("securedAt").exists(),
+                    secureBy = s.child("secureBy").getValue(Long::class.java),
+                )
+            },
             listen(db.getReference("drivers/$acct")) { s -> driversSnap = s; refreshMyName() },
             listen(db.getReference("follows/$acct")) { s ->
                 _following.value = s.children.mapNotNull { it.key }.toSet(); refreshConnections()
@@ -375,6 +393,13 @@ object ConvoyBackend {
         val r = call("startShare", mapOf("recipients" to recipients, "scope" to scope))
         @Suppress("UNCHECKED_CAST")
         return (r["results"] as? Map<String, String>) ?: emptyMap()
+    }
+
+    /** A code for the car to show as a QR code; null when the @name is already secured. */
+    suspend fun startSecure(): SecureCode? {
+        val r = call("startSecure")
+        if (r["secured"] == true) return null
+        return SecureCode(r["code"] as String, r["url"] as String)
     }
 
     suspend fun setName(first: String, last: String) { call("setName", mapOf("firstName" to first, "lastName" to last)) }

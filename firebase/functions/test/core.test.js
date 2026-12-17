@@ -24,8 +24,10 @@ async function setup() {
   return { db, clock, core };
 }
 
-async function car(core, uid, handle, firstName, kind = "aaos") {
+/** A car with an account. Pass db to mark it secured, so long-running tests aren't released by the sweep. */
+async function car(core, uid, handle, firstName, kind = "aaos", { db = null } = {}) {
   const { acct } = await core.createAccount(uid, { handle, firstName, lastName: "X", kind });
+  if (db) await db.ref(`accounts/${acct}`).update({ securedAt: 1, secureBy: null });
   return acct;
 }
 
@@ -33,9 +35,10 @@ async function car(core, uid, handle, firstName, kind = "aaos") {
 async function threeCars() {
   const env = await setup();
   const { core } = env;
-  const A = await car(core, "uA", "antaranfamily", "Michael");
-  const B = await car(core, "uB", "bobsride", "Bob");
-  const C = await car(core, "uC", "carol.car", "Carol", "iphone");
+  const { db } = env;
+  const A = await car(core, "uA", "antaranfamily", "Michael", "aaos", { db });
+  const B = await car(core, "uB", "bobsride", "Bob", "aaos", { db });
+  const C = await car(core, "uC", "carol.car", "Carol", "iphone", { db });
   await core.follow("uA", B);
   await core.follow("uB", A);
   await core.follow("uC", A);
@@ -465,4 +468,75 @@ test("search index: handle, handle parts and first name; never the last name; fo
   await core.onProfile(A, before, after);
   assert.equal((await db.ref(`search/michael~${A}`).get()).val(), null, "old name token removed");
   assert.equal((await db.ref(`search/mike~${A}`).get()).val().h, "antaranfamily");
+});
+
+// ---- Securing an @name -----------------------------------------------------------------------
+
+test("a new @name gets a 10-minute window; a QR code; a verified phone secures it", async () => {
+  const { core, db, clock } = await setup();
+  const A = await car(core, "uA", "newcar", "Ann");
+  const acc = (await db.ref(`accounts/${A}`).get()).val();
+  assert.equal(acc.secureBy, clock.t + 10 * MIN);
+  const s1 = await core.startSecure("uA");
+  assert.match(s1.code, /^[A-Z2-9]{8}$/);
+  assert.ok(s1.url.endsWith(`/s/${s1.code}`));
+  assert.equal((await core.startSecure("uA")).code, s1.code, "a live code is reused");
+  await assert.rejects(core.completeSecure({ uid: "web1" }, s1.code), /phone/i, "needs a verified phone");
+  const done = await core.completeSecure({ uid: "web1", phone: "+15551234567" }, s1.code.toLowerCase());
+  assert.equal(done.handle, "newcar");
+  const after = (await db.ref(`accounts/${A}`).get()).val();
+  assert.ok(after.securedAt);
+  assert.equal(after.secureBy, undefined);
+  assert.equal(after.phone, "+15551234567");
+  clock.t += 60 * MIN;
+  assert.deepEqual(await core.releaseUnsecured(), []);
+  assert.equal((await core.startSecure("uA")).secured, true);
+});
+
+test("an unsecured @name is released after 10 minutes, and everything about it goes", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  await db.ref(`accounts/${B}`).update({ securedAt: null, secureBy: clock.t + 10 * MIN });
+  await core.backfillSearch();
+  clock.t += 9 * MIN;
+  assert.deepEqual((await core.releaseUnsecured()).sort(), []);
+  clock.t += 2 * MIN;
+  const released = await core.releaseUnsecured();
+  assert.ok(released.includes(B));
+  for (const p of [`accounts/${B}`, `profiles/${B}`, "handles/bobsride", `follows/${A}/${B}`, `followers/${A}/${B}`, "devices/uB"]) {
+    assert.equal((await db.ref(p).get()).val(), null, p);
+  }
+  assert.equal((await db.ref(`profiles/${A}`).get()).val().followers, 1, "A lost B as a follower (C remains)");
+  const keys = Object.keys((await db.ref("search").get()).val() || {});
+  assert.ok(!keys.some((k) => k.endsWith(`~${B}`)), "gone from search");
+  assert.ok((await db.ref(`accounts/${A}`).get()).val(), "the secured account stays");
+  const again = await core.createAccount("uZ", { handle: "bobsride", kind: "aaos" });
+  assert.ok(again.acct, "the @name is free again");
+});
+
+test("the window is paused while sharing and restarts, a full 10 minutes, after", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  await db.ref(`accounts/${A}`).update({ securedAt: null, secureBy: clock.t + 10 * MIN });
+  await core.startShare("uA", { recipients: [B], scope: "drive" });
+  clock.t += 30 * MIN;
+  const r1 = await core.releaseUnsecured();
+  assert.ok(!r1.includes(A), "never released mid-share");
+  assert.equal((await db.ref(`accounts/${A}/secureBy`).get()).val(), null);
+  await core.stopShare("uA", {});
+  await core.releaseUnsecured();
+  assert.equal((await db.ref(`accounts/${A}/secureBy`).get()).val(), clock.t + 10 * MIN);
+  clock.t += 11 * MIN;
+  assert.ok((await core.releaseUnsecured()).includes(A));
+});
+
+test("accounts from before the rule get a window from now; @mmoa1 is kept with its phone", async () => {
+  const { core, db, clock } = await setup();
+  const M = await car(core, "uM", "mmoa1", "M");
+  const O = await car(core, "uO", "oldcar", "O");
+  await db.ref(`accounts/${O}/secureBy`).remove();
+  await core.releaseUnsecured();
+  assert.equal((await db.ref(`accounts/${M}/phone`).get()).val(), "+13137174514");
+  assert.equal((await db.ref(`accounts/${O}/secureBy`).get()).val(), clock.t + 10 * MIN);
+  clock.t += 11 * MIN;
+  const released = await core.releaseUnsecured();
+  assert.deepEqual(released, [O]);
 });

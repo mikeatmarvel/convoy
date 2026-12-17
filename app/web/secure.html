@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure your @name · Convoy</title>
+<style>
+  :root { --brand: #1A73E8; --brand-strong: #1557B0; --ink: #1B1F24; --muted: #5F6368; --border: #DADCE0; --danger: #C5221F; --success: #188038; --surface: #FFFFFF; --raised: #F6F7F9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --brand: #8AB4F8; --brand-strong: #AECBFA; --ink: #E8EAED; --muted: #9AA0A6; --border: #3C4043; --danger: #F28B82; --success: #81C995; --surface: #121417; --raised: #1E2125; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--surface); }
+  main { max-width: 420px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 0 0 20px; color: var(--muted); }
+  label { display: block; font-weight: 600; margin: 0 0 6px; }
+  input { width: 100%; font: inherit; font-size: 20px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); color: var(--ink); margin: 0 0 16px; }
+  input:focus { outline: 2px solid var(--brand); border-color: transparent; }
+  button { width: 100%; font: inherit; font-weight: 600; padding: 15px; border: 0; border-radius: 12px; background: var(--brand); color: #fff; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { button { color: #0B1F3A; } }
+  button:disabled { opacity: .55; cursor: default; }
+  .link { background: none; color: var(--brand); padding: 12px; margin-top: 8px; }
+  .err { color: var(--danger); min-height: 1.5em; margin: 0 0 12px; font-size: 15px; }
+  .ok { text-align: center; padding-top: 24px; }
+  .ok .tick { font-size: 56px; color: var(--success); line-height: 1; margin-bottom: 12px; }
+  .code { font-family: ui-monospace, Menlo, monospace; letter-spacing: 2px; }
+  [hidden] { display: none !important; }
+  .fine { font-size: 13px; color: var(--muted); margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="step-code" hidden>
+    <h1>Secure your @name</h1>
+    <p>Enter the code shown on your car's screen.</p>
+    <label for="code">Code</label>
+    <input id="code" class="code" autocomplete="off" autocapitalize="characters" maxlength="9" placeholder="ABCD2345">
+    <div class="err" id="code-err"></div>
+    <button id="code-next">Continue</button>
+  </section>
+
+  <section id="step-phone" hidden>
+    <h1>Secure your @name</h1>
+    <p>Verify your phone number. It keeps your @name yours and lets you get your account back. It's never shown to anyone.</p>
+    <label for="phone">Mobile number</label>
+    <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(313) 555-0123">
+    <div class="err" id="phone-err"></div>
+    <button id="phone-send">Text me a code</button>
+    <div id="recaptcha"></div>
+  </section>
+
+  <section id="step-sms" hidden>
+    <h1>Enter the code we texted</h1>
+    <p id="sms-to"></p>
+    <label for="sms">6-digit code</label>
+    <input id="sms" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+    <div class="err" id="sms-err"></div>
+    <button id="sms-verify">Verify</button>
+    <button class="link" id="sms-back">Use a different number</button>
+  </section>
+
+  <section id="step-done" class="ok" hidden>
+    <div class="tick">✓</div>
+    <h1 id="done-title">You're all set</h1>
+    <p>Your @name is secured. You can close this page and keep driving.</p>
+  </section>
+
+  <p class="fine">Convoy by Marvel Apps LLC · <a href="/privacy.html">Privacy</a></p>
+</main>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getAuth, RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js";
+
+  const app = initializeApp({
+    apiKey: "AIzaSyBSHhXfoXKI_vwuNB-nD_itlfnOxlebkrU",
+    authDomain: "convoy-c1dbd.firebaseapp.com",
+    projectId: "convoy-c1dbd",
+    appId: "1:1088157819672:web:770c85c83249da21af346d",
+  });
+  const auth = getAuth(app);
+  const completeSecure = httpsCallable(getFunctions(app), "completeSecure");
+
+  const $ = (id) => document.getElementById(id);
+  const show = (step) => { for (const s of ["code", "phone", "sms", "done"]) $("step-" + s).hidden = s !== step; };
+  const cleanCode = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+  // The car's QR code opens /s/CODE.
+  let code = cleanCode(decodeURIComponent(location.pathname.replace(/^\/s\/?/, "")));
+  let confirmation = null;
+
+  /** US numbers by default: "(313) 555-0123" → +13135550123. */
+  function toE164(raw) {
+    const t = raw.trim();
+    const digits = t.replace(/\D/g, "");
+    if (t.startsWith("+")) return digits.length >= 8 ? "+" + digits : null;
+    if (digits.length === 10) return "+1" + digits;
+    if (digits.length === 11 && digits.startsWith("1")) return "+" + digits;
+    return null;
+  }
+
+  function friendly(e) {
+    const reason = e && e.details && e.details.reason;
+    if (reason === "expired") return "That code has expired. Show a new one on the car and scan again.";
+    if (reason === "released") return "That @name was released. Pick it again on the car.";
+    if (reason === "too-many") return "This number already secures the most @names allowed.";
+    const c = (e && e.code) || "";
+    if (c.includes("invalid-verification-code")) return "That code isn't right. Check the text and try again.";
+    if (c.includes("invalid-phone-number")) return "Check the number and try again.";
+    if (c.includes("too-many-requests")) return "Too many tries. Wait a few minutes and try again.";
+    return (e && e.message) || "Something went wrong. Try again.";
+  }
+
+  async function finish() {
+    try {
+      const r = await completeSecure({ code });
+      $("done-title").textContent = "@" + r.data.handle + " is secured";
+      show("done");
+    } catch (e) {
+      show(code ? "phone" : "code");
+      $(code ? "phone-err" : "code-err").textContent = friendly(e);
+    }
+  }
+
+  $("code-next").onclick = () => {
+    code = cleanCode($("code").value);
+    if (code.length !== 8) { $("code-err").textContent = "The code has 8 letters and numbers."; return; }
+    $("code-err").textContent = "";
+    if (auth.currentUser && auth.currentUser.phoneNumber) finish(); else show("phone");
+  };
+
+  const verifier = new RecaptchaVerifier(auth, "recaptcha", { size: "invisible" });
+
+  $("phone-send").onclick = async () => {
+    const e164 = toE164($("phone").value);
+    if (!e164) { $("phone-err").textContent = "Enter a mobile number, like (313) 555-0123."; return; }
+    $("phone-err").textContent = "";
+    $("phone-send").disabled = true;
+    try {
+      confirmation = await signInWithPhoneNumber(auth, e164, verifier);
+      $("sms-to").textContent = "Sent to " + $("phone").value.trim() + ".";
+      show("sms");
+      $("sms").focus();
+    } catch (e) {
+      $("phone-err").textContent = friendly(e);
+    } finally {
+      $("phone-send").disabled = false;
+    }
+  };
+
+  $("sms-verify").onclick = async () => {
+    const sms = $("sms").value.replace(/\D/g, "");
+    if (sms.length !== 6) { $("sms-err").textContent = "Enter the 6-digit code."; return; }
+    $("sms-err").textContent = "";
+    $("sms-verify").disabled = true;
+    try {
+      await confirmation.confirm(sms);
+      await finish();
+    } catch (e) {
+      $("sms-err").textContent = friendly(e);
+    } finally {
+      $("sms-verify").disabled = false;
+    }
+  };
+  $("sms-back").onclick = () => show("phone");
+
+  show(code.length === 8 ? "phone" : "code");
+  if (code.length !== 8) code = "";
+</script>
+</body>
+</html>

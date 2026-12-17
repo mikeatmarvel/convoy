@@ -101,3 +101,10 @@ test("the search index is read only through a bounded prefix query and never wri
   assert.equal(canWrite("uC", "/search/mallory~C", { a: "C", h: "mallory" }), false);
   assert.equal(canRead("uC", "/meta"), false);
 });
+
+test("secure codes, phone numbers and released accounts are server only", () => {
+  for (const p of ["/secureCodes", "/secureCodes/ABCD2345", "/phones", "/phones/p15551234567", "/releasedAccounts"]) {
+    assert.equal(canRead("uA", p), false, p);
+    assert.equal(canWrite("uA", p, { acct: "A" }), false, p);
+  }
+});

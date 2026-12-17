@@ -32,6 +32,20 @@ const callable = (fn) => onCall(async (req) => {
   }
 });
 
+exports.startSecure = callable((c, uid) => c.startSecure(uid));
+
+// From the web page: the caller must be signed in with a verified phone number (Firebase phone auth).
+exports.completeSecure = onCall(async (req) => {
+  try {
+    const uid = uidOf(req);
+    const phone = req.auth.token && req.auth.token.phone_number;
+    return await getCore().completeSecure({ uid, phone }, (req.data || {}).code);
+  } catch (e) {
+    if (e instanceof ConvoyError) throw new HttpsError(e.code, e.message, { reason: e.reason });
+    throw e;
+  }
+});
+
 exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle, uid));
 exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));
 exports.searchHandle = callable(async (c, uid, d) => ({ results: await c.searchHandle(uid, d.query) }));

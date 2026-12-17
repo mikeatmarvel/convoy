@@ -93,7 +93,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     merge(
                         ConvoyBackend.account, ConvoyBackend.profile, ConvoyBackend.grants, ConvoyBackend.session,
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
-                        ConvoyBackend.invited, ConvoyBackend.invites,
+                        ConvoyBackend.invited, ConvoyBackend.invites, ConvoyBackend.security,
                     ).collect {
                         if (surfaceSet) renderer.setVehicles(pins())
                         offerSetupOnce()
@@ -142,7 +142,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val now = System.currentTimeMillis()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
-            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${LocationConsent.nextStep(carContext)}|" +
+            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
     }
@@ -255,6 +255,19 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val profile = ConvoyBackend.profile.value!!
         val title = profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at
         val grants = ConvoyBackend.grants.value
+
+        // Not secured yet: first row, with the minutes left before the @name is released.
+        if (ConvoyBackend.security.value?.secured == false) {
+            addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.secure_title, profile.handle.let { "@$it" }))
+                    .addText(secureTimeText(carContext))
+                    .setImage(icon(R.drawable.ic_person, CarColor.createCustom(ConvoyTokens.DANGER, ConvoyTokens.DANGER_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(SecureScreen(carContext)) }
+                    .build()
+            )
+        }
 
         // Nothing to list (not sharing, nobody sharing with you, no invites): one short row, so the
         // panel stays as small as the car allows. An empty-list message would fill the whole panel.

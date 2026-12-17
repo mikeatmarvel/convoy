@@ -30,6 +30,13 @@
     <string name="next">Next</string>
     <string name="creating">Setting up @%1$s…</string>
     <string name="create_failed">Couldn\'t set up your @name. Try again.</string>
+    <string name="secure_title">Secure %1$s</string>
+    <string name="secure_scan">Scan with your phone\'s camera</string>
+    <string name="secure_or_visit">Or go to %1$s</string>
+    <string name="secure_code">and enter %1$s</string>
+    <string name="secure_left">%1$d min left, or it\'s released</string>
+    <string name="secure_paused">10 min to secure it once you stop sharing</string>
+    <string name="secure_done">%1$s is secured</string>
     <string name="protect_title">Protect your @name</string>
     <string name="protect_text">Your @name is reserved for 14 days. Add a phone number to protect it and recover your account.</string>
     <string name="protect_add">Add phone number</string>

@@ -409,6 +409,18 @@
     "meta": {
       ".read": false,
       ".write": false
+    },
+    "secureCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "phones": {
+      ".read": false,
+      ".write": false
+    },
+    "releasedAccounts": {
+      ".read": false,
+      ".write": false
     }
   }
 }

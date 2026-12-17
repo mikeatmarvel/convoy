@@ -17,6 +17,14 @@
     ],
     "rewrites": [
       {
+        "source": "/s",
+        "destination": "/secure.html"
+      },
+      {
+        "source": "/s/**",
+        "destination": "/secure.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

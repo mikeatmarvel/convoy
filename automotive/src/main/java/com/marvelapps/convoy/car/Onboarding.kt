@@ -182,7 +182,8 @@ object Onboarding {
                 val sm = screenManager
                 result.onSuccess {
                     sm.popToRoot()
-                    sm.push(ProtectScreen(carContext))
+                    // The @name must be secured within 10 minutes: straight to the QR code.
+                    sm.push(SecureScreen(carContext))
                 }.onFailure { e ->
                     creating = false
                     val reason = (e as? ConvoyBackend.CallFailed)?.reason
