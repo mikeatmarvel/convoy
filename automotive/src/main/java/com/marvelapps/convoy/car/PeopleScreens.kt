@@ -8,6 +8,7 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
@@ -20,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.marvelapps.convoy.R
 import com.marvelapps.convoy.data.ConvoyBackend
+import com.marvelapps.convoy.data.Freshness
 import com.marvelapps.convoy.location.LocationShareService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -384,3 +386,73 @@ class FollowersScreen(carContext: CarContext) : Screen(carContext) {
             .build()
     }
 }
+
+/** Vehicle detail screen for a vehicle sharing its location. Provides directions via GBI driving task view. */
+class SharerDetailScreen(
+    carContext: CarContext,
+    private val owner: String,
+    private val onFocusMap: ((String) -> Unit)? = null,
+) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val now = System.currentTimeMillis()
+        val shared = ConvoyBackend.shared.value[owner]
+        val profile = ConvoyBackend.profiles.value[owner]
+
+        if (shared == null) {
+            return MessageTemplate.Builder(carContext.getString(R.string.not_sharing))
+                .setHeaderAction(Action.BACK)
+                .build()
+        }
+
+        val who = listOfNotNull(profile?.at, shared.driverFirst).joinToString(" · ").ifBlank { "@${owner.take(8)}" }
+
+        val pane = Pane.Builder()
+            .addRow(
+                Row.Builder()
+                    .setTitle(who)
+                    .addText(statusText(shared, now))
+                    .build()
+            )
+
+        // Primary Action: Directions via Google Built-in driving task view
+        pane.addAction(
+            Action.Builder()
+                .setTitle(carContext.getString(R.string.directions))
+                .setFlags(Action.FLAG_PRIMARY)
+                .setBackgroundColor(carContext.brand)
+                .setOnClickListener {
+                    NavigationHelper.navigateTo(carContext, shared.lat, shared.lng, who)
+                }
+                .build()
+        )
+
+        // Secondary Action: Show on map
+        onFocusMap?.let { callback ->
+            pane.addAction(
+                Action.Builder()
+                    .setTitle(carContext.getString(R.string.list_show))
+                    .setOnClickListener {
+                        callback(owner)
+                        screenManager.popToRoot()
+                    }
+                    .build()
+            )
+        }
+
+        return PaneTemplate.Builder(pane.build())
+            .setTitle(who)
+            .setHeaderAction(Action.BACK)
+            .build()
+    }
+
+    private fun statusText(s: ConvoyBackend.Shared, now: Long): String {
+        val source = carContext.getString(if (s.source == "car") R.string.from_car else R.string.from_phone)
+        return when (Freshness.of(s.ts, now)) {
+            Freshness.LIVE -> "${carContext.getString(R.string.live)} · $source"
+            Freshness.RECENT -> "${carContext.getString(R.string.updated_ago, Freshness.minutesAgo(s.ts, now))} · $source"
+            Freshness.OFFLINE -> carContext.getString(R.string.offline)
+        }
+    }
+}
+

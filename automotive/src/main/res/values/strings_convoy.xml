@@ -126,6 +126,11 @@
     <string name="report_other">Something else</string>
     <string name="report_done">Thanks. We\'ll look into it.</string>
     <string name="settings">Settings</string>
+    <string name="map_title">Map</string>
+    <string name="map_auto_car">Automatic · car\'s map</string>
+    <string name="map_auto_convoy">Automatic · Convoy map</string>
+    <string name="map_car">Car\'s map (needs Google Maps)</string>
+    <string name="map_convoy">Convoy map</string>
     <string name="blocked_title">Blocked</string>
     <string name="blocked_count">%1$d blocked</string>
     <string name="blocked_none">You haven\'t blocked anyone.</string>

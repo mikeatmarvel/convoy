@@ -214,6 +214,26 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                 .setOnClickListener { screenManager.push(BlockedScreen(carContext)) }
                 .build()
         )
+            .addItem(
+                // Tap to cycle: Automatic → Car's map → Convoy map.
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.map_title))
+                    .addText(
+                        carContext.getString(
+                            when (DisplayPrefs.mapMode(carContext)) {
+                                "car" -> R.string.map_car
+                                "convoy" -> R.string.map_convoy
+                                else -> if (DisplayPrefs.hasGoogleMaps(carContext)) R.string.map_auto_car else R.string.map_auto_convoy
+                            }
+                        )
+                    )
+                    .setOnClickListener {
+                        val next = when (DisplayPrefs.mapMode(carContext)) { "auto" -> "car"; "car" -> "convoy"; else -> "auto" }
+                        DisplayPrefs.setMapMode(carContext, next)
+                        invalidate()
+                    }
+                    .build()
+            )
         return ListTemplate.Builder()
             .setTitle(carContext.getString(R.string.settings))
             .setHeaderAction(Action.BACK)

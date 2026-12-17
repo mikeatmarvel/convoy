@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.marvelapps.convoy">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Android Automotive OS (Google built-in) only -->
     <uses-feature android:name="android.hardware.type.automotive" android:required="true" />
@@ -22,9 +21,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Make / model / year for a default vehicle name -->
     <uses-permission android:name="android.car.permission.CAR_INFO" />
-    <!-- Lets a POI app draw its own (MapLibre) map in MapWithContentTemplate -->
+    <!-- Two maps: the car's own (PlaceListMapTemplate, drawn by the host) when Google Maps is there,
+         else Convoy's MapLibre map drawn on a surface in MapWithContentTemplate. -->
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+
+    <!-- To check whether Google Maps is installed (picks which map to use). -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+    </queries>
 
     <application
         android:name=".ConvoyApp"
@@ -36,7 +41,7 @@
         <meta-data
             android:name="com.android.automotive"
             android:resource="@xml/automotive_app_desc" />
-        <!-- MapWithContentTemplate needs Car API level 7 -->
+        <!-- Retain the existing minimum host API for the rest of the app. -->
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
             android:value="7" />

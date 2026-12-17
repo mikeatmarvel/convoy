@@ -68,6 +68,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     private var didInitialFit = false
     /** Car the camera is following (tapped in the list or on the map). Cleared by panning. */
     private var followId: String? = null
+    private var userPanned = false
 
     // ---- SurfaceCallback -------------------------------------------------------------------
 
@@ -120,11 +121,13 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     override fun onSurfaceDestroyed(container: SurfaceContainer) = release()
 
     override fun onScroll(distanceX: Float, distanceY: Float) {
+        userPanned = true
         followId = null
         map?.scrollBy(-distanceX, -distanceY)
     }
 
     override fun onFling(velocityX: Float, velocityY: Float) {
+        userPanned = true
         followId = null
         map?.scrollBy(velocityX * 0.15f, velocityY * 0.15f, 400)
     }
@@ -148,9 +151,20 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     fun setVehicles(list: List<Vehicle>) {
         vehicles = list
         pushData()
+        val self = list.firstOrNull { it.isThisCar && it.hasFix }
+        if (followId == null && !userPanned && self != null) {
+            followId = "self"
+        }
         val followed = followId?.let { id -> list.firstOrNull { it.id == id && it.hasFix } }
         if (followed != null) {
-            map?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(followed.lat!!, followed.lng!!)), 800)
+            val target = LatLng(followed.lat!!, followed.lng!!)
+            val m = map ?: return
+            if (!didInitialFit) {
+                didInitialFit = true
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(target, 16.0), 700)
+            } else {
+                m.easeCamera(CameraUpdateFactory.newLatLng(target), 800)
+            }
         } else if (!didInitialFit && style != null && list.any { it.hasFix }) {
             fitAll(animate = false)
         }
@@ -158,6 +172,9 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
     fun focus(id: String) {
         val v = vehicles.firstOrNull { it.id == id && it.hasFix } ?: return
+        if (id == "self") {
+            userPanned = false
+        }
         followId = id
         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(v.lat!!, v.lng!!), 16.0), 700)
     }
@@ -171,6 +188,8 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
     fun fitAll(animate: Boolean) {
         val m = map ?: return
+        userPanned = true
+        followId = null
         // Fit to recent positions only. Cars stay put when parked, so they always count; a person
         // whose phone last reported hours ago may be anywhere and shouldn't pull the map out.
         // This car always counts. If nothing is recent, fall back to everything.

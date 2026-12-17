@@ -1,6 +1,12 @@
 package com.marvelapps.convoy.car
 
+import android.location.Location
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Distance
+import androidx.car.app.model.DistanceSpan
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
@@ -9,12 +15,17 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.CarLocation
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
-import androidx.car.app.model.Row
-import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MapController
 import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.car.app.model.Metadata
+import androidx.car.app.model.Place
+import androidx.car.app.model.PlaceListMapTemplate
+import androidx.car.app.model.PlaceMarker
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -43,22 +54,34 @@ import kotlinx.coroutines.launch
  */
 class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
-    private val renderer = MapRenderer(carContext)
     private var lastSignature = ""
     private var lastInvalidateAt = 0L
     private var pendingInvalidate: Job? = null
     private var offeredSetup = false
 
+    /**
+     * Two maps. With Google Maps on the head unit, the car draws the map itself (PlaceListMapTemplate).
+     * Without it (some head units and dev units), Convoy draws its own MapLibre map on a surface
+     * (MapWithContentTemplate), which always works. Settings › Map can force either one.
+     */
+    private val renderer = MapRenderer(carContext)
+    private var surfaceSet = false
+
+    /** Hooks the surface up for Convoy's own map, or releases it for the car's map. @return own map? */
+    private fun applyMapMode(): Boolean {
+        val own = !DisplayPrefs.useCarMap(carContext)
+        val app = carContext.getCarService(AppManager::class.java)
+        if (own && !surfaceSet) { app.setSurfaceCallback(renderer); surfaceSet = true; renderer.setVehicles(pins()) }
+        else if (!own && surfaceSet) { app.setSurfaceCallback(null); surfaceSet = false }
+        return own
+    }
+
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onCreate(owner: LifecycleOwner) {
-                carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
-            }
-
             override fun onResume(owner: LifecycleOwner) = invalidate()
 
             override fun onDestroy(owner: LifecycleOwner) {
-                carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
+                if (surfaceSet) carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
                 renderer.release()
             }
         })
@@ -71,7 +94,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
                         ConvoyBackend.invited, ConvoyBackend.invites,
                     ).collect {
-                        renderer.setVehicles(pins())
+                        if (surfaceSet) renderer.setVehicles(pins())
                         offerSetupOnce()
                         maybeInvalidate()
                     }
@@ -80,7 +103,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     // Keep "Updated 4 min ago" and sharing durations honest.
                     while (isActive) {
                         delay(20_000)
-                        renderer.setVehicles(pins())
+                        if (surfaceSet) renderer.setVehicles(pins())
                         maybeInvalidate()
                     }
                 }
@@ -88,16 +111,12 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
-    fun onDayNightChanged() = renderer.onDayNightChanged()
-
-    /** No account yet: open setup once per app start. The list keeps a row for it after that. */
-    private fun offerSetupOnce() {
-        if (offeredSetup || ConvoyBackend.account.value !is Account.None) return
-        offeredSetup = true
-        Onboarding.start(carContext)
+    fun onDayNightChanged() {
+        if (surfaceSet) renderer.onDayNightChanged()
+        invalidate()
     }
 
-    /** This car plus everyone sharing with it whose position is fresh. Offline positions never show. */
+    /** For Convoy's own map: this car plus everyone sharing with it whose position is fresh. */
     private fun pins(): List<Vehicle> {
         val now = System.currentTimeMillis()
         val profiles = ConvoyBackend.profiles.value
@@ -111,13 +130,20 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         return listOfNotNull(me) + others
     }
 
+    /** No account yet: open setup once per app start. The list keeps a row for it after that. */
+    private fun offerSetupOnce() {
+        if (offeredSetup || ConvoyBackend.account.value !is Account.None) return
+        offeredSetup = true
+        Onboarding.start(carContext)
+    }
+
     private fun signature(): String {
         val now = System.currentTimeMillis()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
             "${ConvoyBackend.session.value?.id}|${durationText(now)}|${LocationConsent.nextStep(carContext)}|" +
-            ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${statusText(it, now)}" } +
-            ConvoyBackend.profiles.value.keys
+            ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
+            ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
     }
 
     private fun maybeInvalidate() {
@@ -185,18 +211,35 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     override fun onGetTemplate(): Template {
+        val ownMap = applyMapMode()
         val now = System.currentTimeMillis()
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val account = ConvoyBackend.account.value
-        val content = ListTemplate.Builder().setTitle(carContext.getString(R.string.app_name)).setHeaderAction(Action.APP_ICON)
-
-        if (account is Account.Loading || (account is Account.Ready && ConvoyBackend.profile.value == null)) {
-            return mapTemplate(content.setLoading(true).build(), sharing = false, ready = false)
+        val limit = carContext.getCarService(ConstraintManager::class.java)
+            .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_PLACE_LIST)
+        var rowCount = 0
+        val list = ItemList.Builder()
+        fun addRow(row: Row) {
+            if (rowCount < limit) {
+                list.addItem(row)
+                rowCount++
+            }
         }
 
-        val list = ItemList.Builder()
+        if (account is Account.Loading || (account is Account.Ready && ConvoyBackend.profile.value == null)) {
+            if (ownMap) return ownMapTemplate(
+                ListTemplate.Builder().setTitle(carContext.getString(R.string.app_name)).setHeaderAction(Action.APP_ICON)
+                    .setLoading(true).build(), sharing = false, ready = false,
+            )
+            return PlaceListMapTemplate.Builder()
+                .setTitle(carContext.getString(R.string.app_name))
+                .setHeaderAction(Action.APP_ICON)
+                .setLoading(true)
+                .build()
+        }
+
         if (account is Account.None) {
-            list.addItem(
+            addRow(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.setup_row_title))
                     .addText(carContext.getString(R.string.setup_row_text))
@@ -205,12 +248,11 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { Onboarding.start(carContext) }
                     .build()
             )
-            return mapTemplate(content.setSingleList(list.build()).build(), sharing = false, ready = false)
+            return mapTemplate(carContext.getString(R.string.app_name), list.build(), sharing = false, ready = false)
         }
 
         val profile = ConvoyBackend.profile.value!!
-        // The list's title is who this car is: "@mmoa1 · Michael". No extra row, more map.
-        content.setTitle(profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at)
+        val title = profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at
         val grants = ConvoyBackend.grants.value
 
         // Nothing to list (not sharing, nobody sharing with you, no invites): one short row, so the
@@ -218,41 +260,28 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val nothingToList = (ConvoyBackend.session.value == null || (grants.isEmpty() && ConvoyBackend.invited.value.isEmpty())) &&
             ConvoyBackend.shared.value.values.none { it.expiresAt > now } && ConvoyBackend.invites.value.isEmpty()
         if (nothingToList) {
-            list.addItem(
+            addRow(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.nobody_sharing))
                     .addText(carContext.getString(R.string.tap_share_to_start))
+                    .setBrowsable(true)
+                    .setOnClickListener { openShare() }
                     .build()
             )
-            content.setSingleList(list.build())
-            return mapTemplate(content.build(), sharing = false, ready = true)
+            return mapTemplate(title, list.build(), sharing = false, ready = true)
         }
 
-        // List folded away: one short row to bring it back, so the map gets the screen.
-        if (DisplayPrefs.listHidden(carContext)) {
-            val sharers = ConvoyBackend.shared.value.values.count { it.expiresAt > now }
-            list.addItem(
-                Row.Builder()
-                    .setTitle(carContext.getString(R.string.list_show))
-                    .addText(carContext.getString(R.string.list_summary, grants.size, sharers))
-                    .setImage(icon(R.drawable.ic_list, brand), Row.IMAGE_TYPE_ICON)
-                    .setOnClickListener { DisplayPrefs.setListHidden(carContext, false); invalidate() }
-                    .build()
-            )
-            content.setSingleList(list.build())
-            val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
-            return mapTemplate(content.build(), sharingNow, ready = true)
-        }
         val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
 
-        // While sharing: what's left (a 1-hour share adds an hour per tap). Not sharing: no row, more map;
+        // While sharing: show remaining time and provide sharing controls. Not sharing: no row;
         // Share is in the top buttons. Stop is there too.
         listOfNotNull(
             if (sharingNow && hourShares().isNotEmpty()) Row.Builder()
                 .setTitle(withCount(durationText(now) ?: "", grants.size))
                 .addText(carContext.getString(if (atCap()) R.string.at_cap else R.string.tap_add_hour))
                 .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
-                .apply { if (!atCap()) setOnClickListener { addHour() } }
+                .setBrowsable(true)
+                .setOnClickListener { if (!atCap()) addHour() else screenManager.push(SharingWithScreen(carContext)) }
                 .build()
             else if (sharingNow) Row.Builder()
                 .setTitle(withCount(durationText(now) ?: carContext.getString(R.string.scope_drive), grants.size))
@@ -261,12 +290,12 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }
                 .build()
             else null
-        ).forEach { list.addItem(it) }
+        ).forEach { addRow(it) }
 
         // Invites waiting for this car's answer.
         ConvoyBackend.invites.value.values.sortedByDescending { it.since }.forEach { inv ->
             val handle = ConvoyBackend.profiles.value[inv.owner]?.handle ?: return@forEach
-            list.addItem(
+            addRow(
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.invite_row_title, handle))
                     .addText(carContext.getString(R.string.invite_row_text))
@@ -277,35 +306,93 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
-        val shared = ConvoyBackend.shared.value.values.filter { it.expiresAt > now }.sortedByDescending { it.ts }
+        val shared = ConvoyBackend.shared.value.values.filter { it.expiresAt > now && Freshness.of(it.ts, now) != Freshness.OFFLINE }.sortedByDescending { it.ts }
         val profiles = ConvoyBackend.profiles.value
         shared.forEach { s ->
             val p = profiles[s.owner]
             val who = listOfNotNull(p?.at, s.driverFirst).joinToString(" · ").ifBlank { "…" }
-            list.addItem(
+            val placeMarker = PlaceMarker.Builder()
+                .setIcon(icon(R.drawable.ic_car, brand), PlaceMarker.TYPE_ICON)
+                .setColor(brand)
+                .build()
+            val place = Place.Builder(CarLocation.create(s.lat, s.lng))
+                .setMarker(placeMarker)
+                .build()
+
+            addRow(
                 Row.Builder()
                     .setTitle(who)
-                    .addText(statusText(s, now))
-                    .setImage(icon(R.drawable.ic_car, brand), Row.IMAGE_TYPE_ICON)
-                    .setOnClickListener { renderer.focus(s.owner) }
+                    .apply {
+                        if (ownMap) {
+                            // Convoy's map draws the pins itself; the row keeps its icon.
+                            addText(statusText(s, now))
+                            setImage(icon(R.drawable.ic_car, brand), Row.IMAGE_TYPE_ICON)
+                        } else {
+                            addText(placeStatus(s, now))
+                            // No row image: the place's marker already carries the car icon on the map, and
+                            // the place-list template refuses rows that have both a marker icon and an image.
+                            setMetadata(Metadata.Builder().setPlace(place).build())
+                        }
+                    }
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(
+                            SharerDetailScreen(carContext, s.owner, onFocusMap = if (ownMap) { id -> renderer.focus(id) } else null)
+                        )
+                    }
                     .build()
             )
         }
 
-        content.setSingleList(list.build())
-        return mapTemplate(content.build(), sharingNow, ready = true)
+        return mapTemplate(title, list.build(), sharingNow, ready = true)
     }
 
-    private fun mapTemplate(content: ListTemplate, sharing: Boolean, ready: Boolean): Template {
+    /** A host-rendered distance span keeps units consistent with the vehicle's settings. */
+    private fun placeStatus(shared: ConvoyBackend.Shared, now: Long): CharSequence {
+        val fix = ConvoyBackend.localFix.value ?: return statusText(shared, now)
+        val result = FloatArray(1)
+        Location.distanceBetween(fix.latitude, fix.longitude, shared.lat, shared.lng, result)
+        return SpannableString("  · ${statusText(shared, now)}").apply {
+            setSpan(DistanceSpan.create(Distance.create(result[0].toDouble(), Distance.UNIT_METERS)),
+                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun mapTemplate(title: String, itemList: ItemList, sharing: Boolean, ready: Boolean): Template {
+        if (surfaceSet) {
+            return ownMapTemplate(
+                ListTemplate.Builder().setTitle(title).setHeaderAction(Action.APP_ICON).setSingleList(itemList).build(),
+                sharing, ready,
+            )
+        }
+        val strip = topActions(sharing, ready)
+
+        val builder = PlaceListMapTemplate.Builder()
+            .setTitle(title)
+            .setHeaderAction(Action.APP_ICON)
+            .setItemList(itemList)
+            .apply { if (ready) setActionStrip(strip) }
+            .setOnContentRefreshListener { invalidate() }
+
+        ConvoyBackend.localFix.value?.let { fix ->
+            val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
+            val anchorMarker = PlaceMarker.Builder()
+                .setIcon(icon(R.drawable.ic_car, brand), PlaceMarker.TYPE_ICON)
+                .setColor(brand)
+                .build()
+            val anchorPlace = Place.Builder(CarLocation.create(fix.latitude, fix.longitude))
+                .setMarker(anchorMarker)
+                .build()
+            builder.setAnchor(anchorPlace)
+        }
+
+        return builder.build()
+    }
+
+    /** Search, Settings, and Share or Stop: the same top buttons on either map. */
+    private fun topActions(sharing: Boolean, ready: Boolean): ActionStrip {
         val strip = ActionStrip.Builder()
         if (ready) {
-            val hidden = DisplayPrefs.listHidden(carContext)
-            strip.addAction(
-                // Fold the list away for the whole map, or bring it back.
-                Action.Builder().setIcon(icon(if (hidden) R.drawable.ic_list else R.drawable.ic_map_full)).setOnClickListener {
-                    DisplayPrefs.setListHidden(carContext, !hidden); invalidate()
-                }.build()
-            )
             strip.addAction(
                 Action.Builder().setIcon(icon(R.drawable.ic_search)).setOnClickListener {
                     screenManager.push(FindScreen(carContext))
@@ -323,6 +410,11 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         } else {
             strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_fit)).setOnClickListener { renderer.fitAll(animate = true) }.build())
         }
+        return strip.build()
+    }
+
+    /** Convoy's own MapLibre map with the list beside it, for head units without Google Maps. */
+    private fun ownMapTemplate(content: ListTemplate, sharing: Boolean, ready: Boolean): Template {
         val mapActions = ActionStrip.Builder()
             .addAction(Action.PAN)
             .addAction(Action.Builder().setIcon(icon(R.drawable.ic_zoom_in)).setOnClickListener { renderer.zoomBy(1.0) }.build())
@@ -338,7 +430,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             .build()
         return MapWithContentTemplate.Builder()
             .setContentTemplate(content)
-            .setActionStrip(strip.build())
+            .setActionStrip(topActions(sharing, ready))
             .setMapController(MapController.Builder().setMapActionStrip(mapActions).setPanModeListener { }.build())
             .build()
     }
