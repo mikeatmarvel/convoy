@@ -48,7 +48,10 @@ class FindScreen(carContext: CarContext) : Screen(carContext) {
             .setHeaderAction(Action.BACK)
             .setSearchHint(carContext.getString(R.string.find_hint))
             .setInitialSearchText(query)
-            .setShowKeyboardByDefault(true)
+            // Not by default: on some head units (and the AAOS emulator) the host asks for the keyboard before
+                // its surface has input focus, the request is dropped ("view is not served") and it never retries.
+                // Tapping the search bar asks again once the surface is focused, which works everywhere.
+                .setShowKeyboardByDefault(false)
         if (loading) return builder.setLoading(true).build()
         val list = ItemList.Builder().setNoItemsMessage(
             carContext.getString(if (query.trim().removePrefix("@").length < 2) R.string.find_type_more else R.string.find_empty)

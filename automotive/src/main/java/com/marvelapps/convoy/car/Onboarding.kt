@@ -291,7 +291,10 @@ object Onboarding {
                 .setHeaderAction(Action.BACK)
                 .setSearchHint(carContext.getString(title))
                 .setInitialSearchText(text)
-                .setShowKeyboardByDefault(true)
+                // Not by default: on some head units (and the AAOS emulator) the host asks for the keyboard before
+                // its surface has input focus, the request is dropped ("view is not served") and it never retries.
+                // Tapping the search bar asks again once the surface is focused, which works everywhere.
+                .setShowKeyboardByDefault(false)
             if (busy) return builder.setLoading(true).build()
 
             val list = ItemList.Builder()
