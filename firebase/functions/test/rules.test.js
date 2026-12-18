@@ -121,3 +121,11 @@ test("a car's own device writes its share request; no one else can, and results 
   assert.equal(canRead("uB", "/shareResults/A"), false);
   assert.equal(canWrite("uA", "/shareResults/A", { id: "r1" }), false);
 });
+
+test("each car device writes only its own health report; nobody reads it but the server", () => {
+  assert.equal(canWrite("uA", "/diag/A/uA", { at: NOW, online: true }), true);
+  assert.equal(canWrite("uA", "/diag/A/uA2", { at: NOW }), false, "not another device's report");
+  assert.equal(canWrite("uB", "/diag/A/uB", { at: NOW }), false, "not another car's account");
+  assert.equal(canRead("uA", "/diag/A/uA"), false);
+  assert.equal(canRead("uB", "/diag/A"), false);
+});

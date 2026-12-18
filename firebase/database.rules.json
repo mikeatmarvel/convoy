@@ -454,6 +454,14 @@
         ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
         ".write": false
       }
+    },
+    "diag": {
+      "$acct": {
+        "$uid": {
+          ".read": false,
+          ".write": "auth != null && auth.uid === $uid && root.child('devices').child($uid).child('acct').val() === $acct"
+        }
+      }
     }
   }
 }

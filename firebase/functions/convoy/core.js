@@ -223,6 +223,8 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
       if (!(e instanceof ConvoyError)) console.error("share request failed", e);
     }
     await db.ref(`shareResults/${acct}`).set(answer);
+    // One line per request in the function log (firebase functions:log --only onShareRequest).
+    console.log(`shareRequest ${acct} ${req.action} by ${req.uid}: ${answer.error || JSON.stringify(answer.results || {})} (car clock ${typeof req.ts === "number" ? Math.round((req.ts - t) / 1000) + " s" : "?"} vs server)`);
     return answer;
   }
 

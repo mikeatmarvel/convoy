@@ -23,6 +23,7 @@ class ConvoyApp : Application() {
         MapLibre.getInstance(this)
         com.marvelapps.convoy.data.ServerClock.start()
         com.marvelapps.convoy.net.Connectivity.start(this)
+        com.marvelapps.convoy.data.Diagnostics.start(this, appScope)
     }
 
     /**

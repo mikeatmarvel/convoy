@@ -440,6 +440,7 @@ object ConvoyBackend {
             .addOnSuccessListener { Perf.since("tap-$action", id, "request reached the server") }
             .addOnFailureListener { e ->
                 Log.w(TAG, "Share request refused", e)
+                Diagnostics.error("request-$action", e)
                 if (_pending.value?.id == id) _pending.value = null
                 _answers.tryEmit(ShareAnswer(action, 0, 0, false, "failed"))
             }
@@ -494,7 +495,7 @@ object ConvoyBackend {
 
     // ---- Position ----------------------------------------------------------------------------
 
-    fun reportLocalFix(location: Location) { _localFix.value = location }
+    fun reportLocalFix(location: Location) { _localFix.value = location; Diagnostics.fix(location.accuracy) }
 
     /** Sends this car's position, only while it is sharing and is the session's publisher. */
     fun publish(location: Location) {
@@ -509,7 +510,8 @@ object ConvoyBackend {
                 "ts" to minOf(ServerClock.fromLocal(location.time), ServerClock.now()),
                 "sessionId" to session.id,
             )
-        ).addOnFailureListener { Log.w(TAG, "Position not accepted", it) }
+        ).addOnSuccessListener { Diagnostics.publishOk() }
+            .addOnFailureListener { Log.w(TAG, "Position not accepted", it); Diagnostics.error("publish", it) }
     }
 
     // ---- Helpers -----------------------------------------------------------------------------
