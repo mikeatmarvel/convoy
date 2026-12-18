@@ -18,4 +18,4 @@ for p in "diag/$ACCT" "sessions/$ACCT" "shareRequests/$ACCT" "shareResults/$ACCT
   echo; echo "== $p"; firebase database:get "/$p" $P --pretty || true
 done
 echo; echo "== function log (share requests for this car)"
-firebase functions:log $P --only onShareRequest -n 200 2>/dev/null | grep "$ACCT" | tail -20 || true
+firebase functions:log $P --only onShareRequest -n 200 2>/dev/null | grep -- "$ACCT" | tail -20 || true
