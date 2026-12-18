@@ -106,6 +106,14 @@
     <string name="share_none">No one to share with yet. Find someone by @name.</string>
     <string name="share_pick">Choose at least one person</string>
     <string name="share_invited">Invited</string>
+    <string name="offline_title">No internet</string>
+    <string name="offline_text">Connect to Wi-Fi or your phone\'s hotspot</string>
+    <string name="offline_settings_hint">Open the car\'s Settings › Wi-Fi to join your phone\'s hotspot</string>
+    <string name="share_starting">Starting to share…</string>
+    <string name="share_when_online">Will share when connected</string>
+    <string name="share_starting_text">This drive · %1$d people</string>
+    <string name="share_stale">Didn\'t share: it waited too long without internet</string>
+    <string name="share_elsewhere">Already sharing from another device</string>
     <string name="share_with_title">Share with</string>
     <string name="share_with_note">▶ shares each drive with everyone switched on</string>
     <string name="share_with_everyone">Everyone (%1$d)</string>

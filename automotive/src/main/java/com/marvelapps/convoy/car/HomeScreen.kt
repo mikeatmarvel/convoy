@@ -1,5 +1,8 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.net.Connectivity
+import androidx.car.app.model.ParkedOnlyOnClickListener
+import android.content.Intent
 import com.marvelapps.convoy.location.ShareDefaults
 import android.location.Location
 import android.os.SystemClock
@@ -94,12 +97,14 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                         ConvoyBackend.account, ConvoyBackend.profile, ConvoyBackend.grants, ConvoyBackend.session,
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
                         ConvoyBackend.invited, ConvoyBackend.invites, ConvoyBackend.security,
+                        ConvoyBackend.pending, Connectivity.online,
                     ).collect {
                         if (surfaceSet) renderer.setVehicles(pins())
                         offerSetupOnce()
                         maybeInvalidate()
                     }
                 }
+                launch { ConvoyBackend.answers.collect { onAnswer(it) } }
                 launch {
                     // Keep "Updated 4 min ago" and sharing durations honest.
                     while (isActive) {
@@ -142,7 +147,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val now = System.currentTimeMillis()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
-            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
+            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.online.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
     }
@@ -255,6 +260,33 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val profile = ConvoyBackend.profile.value!!
         val title = profile.driverFirst?.let { carContext.getString(R.string.header_title, profile.handle, it) } ?: profile.at
         val grants = ConvoyBackend.grants.value
+        val online = Connectivity.online.value
+        val pending = ConvoyBackend.pending.value
+
+        // No internet: say so first, and offer the car's Wi-Fi settings (parked only) to join a hotspot.
+        if (!online) {
+            addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.offline_title))
+                    .addText(carContext.getString(R.string.offline_text))
+                    .setImage(icon(R.drawable.ic_wifi_off, CarColor.createCustom(ConvoyTokens.DANGER, ConvoyTokens.DANGER_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener(ParkedOnlyOnClickListener.create { openWifiSettings() })
+                    .build()
+            )
+        }
+
+        // Tapped play and the server hasn't answered yet: show it's happening.
+        if (pending?.action == "start") {
+            addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(if (online) R.string.share_starting else R.string.share_when_online))
+                    .addText(carContext.getString(R.string.share_starting_text, ShareDefaults.audience(carContext).size))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(ShareScreen(carContext)) }
+                    .build()
+            )
+        }
 
         // Not secured yet: first row, with the minutes left before the @name is released.
         if (ConvoyBackend.security.value?.secured == false) {
@@ -271,7 +303,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
         // Nothing to list (not sharing, nobody sharing with you, no invites): one short row, so the
         // panel stays as small as the car allows. An empty-list message would fill the whole panel.
-        val nothingToList = (ConvoyBackend.session.value == null || (grants.isEmpty() && ConvoyBackend.invited.value.isEmpty())) &&
+        val nothingToList = pending?.action != "start" && (ConvoyBackend.session.value == null || (grants.isEmpty() && ConvoyBackend.invited.value.isEmpty())) &&
             ConvoyBackend.shared.value.values.none { it.expiresAt > now } && ConvoyBackend.invites.value.isEmpty()
         if (nothingToList) {
             addRow(
@@ -282,10 +314,12 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { openShare() }
                     .build()
             )
-            return mapTemplate(title, list.build(), sharing = false, ready = true)
+            return mapTemplate(title, list.build(), sharing = ConvoyBackend.sharingShown, ready = true)
         }
 
-        val sharingNow = ConvoyBackend.session.value != null && (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
+        // A tapped stop hides the sharing row straight away.
+        val sharingNow = pending?.action != "stop" && ConvoyBackend.session.value != null &&
+            (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
 
         // While sharing: show remaining time and provide sharing controls. Not sharing: no row;
         // Share is in the top buttons. Stop is there too.
@@ -359,7 +393,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             )
         }
 
-        return mapTemplate(title, list.build(), sharingNow, ready = true)
+        return mapTemplate(title, list.build(), ConvoyBackend.sharingShown, ready = true)
     }
 
     /** A host-rendered distance span keeps units consistent with the vehicle's settings. */
@@ -464,30 +498,43 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             screenManager.push(LocationPermissionScreen(carContext))
             return
         }
-        lifecycleScope.launch {
-            val o = runCatching { ShareDefaults.shareNow(carContext) }.getOrNull()
-            when {
-                o == null -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
-                o.nobody -> {
-                    CarToast.makeText(carContext, R.string.share_nobody, CarToast.LENGTH_LONG).show()
-                    screenManager.push(ShareScreen(carContext))
-                }
-                o.active + o.invited > 0 -> {
-                    askNotificationsOnce(carContext)
-                    CarToast.makeText(carContext, carContext.getString(R.string.shared_with_n, o.active + o.invited), CarToast.LENGTH_SHORT).show()
-                }
-                o.limited -> CarToast.makeText(carContext, R.string.invites_limited, CarToast.LENGTH_LONG).show()
-                else -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
-            }
+        // Instant: the button flips now; the server's answer comes back on ConvoyBackend.answers.
+        if (!ShareDefaults.shareNow(carContext)) {
+            CarToast.makeText(carContext, R.string.share_nobody, CarToast.LENGTH_LONG).show()
+            screenManager.push(ShareScreen(carContext))
+            return
         }
+        if (!Connectivity.online.value) CarToast.makeText(carContext, R.string.share_when_online, CarToast.LENGTH_LONG).show()
+        askNotificationsOnce(carContext)
+        doInvalidate(signature())
     }
 
     private fun stopAll() {
-        lifecycleScope.launch {
-            runCatching { ConvoyBackend.stopShare(null) }
-                .onSuccess { CarToast.makeText(carContext, R.string.sharing_stopped, CarToast.LENGTH_SHORT).show() }
-                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show() }
+        ConvoyBackend.requestStop()
+        doInvalidate(signature())
+    }
+
+    /** The server answered a tap: confirm briefly, or explain and leave the button as it really is. */
+    private fun onAnswer(a: ConvoyBackend.ShareAnswer) {
+        val text = when {
+            a.error == null && a.action == "stop" -> carContext.getString(R.string.sharing_stopped)
+            a.error == null && a.active > 0 -> carContext.getString(R.string.shared_with_n, a.active + a.invited)
+            a.error == null && a.invited > 0 -> carContext.getString(R.string.invite_sent)
+            a.error == null && a.limited -> carContext.getString(R.string.invites_limited)
+            a.error == "stale" -> carContext.getString(R.string.share_stale)
+            a.error == "publisher-elsewhere" -> carContext.getString(R.string.share_elsewhere)
+            else -> carContext.getString(R.string.share_failed)
         }
+        CarToast.makeText(carContext, text, CarToast.LENGTH_SHORT).show()
+        doInvalidate(signature())
+    }
+
+    private fun openWifiSettings() {
+        val tries = listOf(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
+        for (intent in tries) {
+            if (runCatching { carContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+        }
+        CarToast.makeText(carContext, R.string.offline_settings_hint, CarToast.LENGTH_LONG).show()
     }
 
     private fun icon(res: Int, tint: CarColor = CarColor.DEFAULT): CarIcon =

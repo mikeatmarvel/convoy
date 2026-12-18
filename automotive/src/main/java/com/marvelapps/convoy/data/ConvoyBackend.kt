@@ -66,6 +66,12 @@ object ConvoyBackend {
 
     data class SecureCode(val code: String, val url: String)
 
+    /** A start or stop the driver tapped that the server hasn't answered yet. */
+    data class Pending(val id: String, val action: String, val at: Long)
+
+    /** The server's answer to a start or stop: who it reached; or a stable error reason. */
+    data class ShareAnswer(val action: String, val active: Int, val invited: Int, val limited: Boolean, val error: String?)
+
     /** A failed call, with the server's stable reason ("taken", "not-connection", …) when it gave one. */
     class CallFailed(val reason: String?, message: String?) : Exception(message)
 
@@ -77,6 +83,16 @@ object ConvoyBackend {
 
     private val _account = MutableStateFlow<Account>(Account.Loading)
     val account: StateFlow<Account> = _account
+
+    private val _pending = MutableStateFlow<Pending?>(null)
+    /** Set the moment the driver taps play or stop, so the screen changes at once; cleared by the answer. */
+    val pending: StateFlow<Pending?> = _pending
+
+    private val _answers = kotlinx.coroutines.flow.MutableSharedFlow<ShareAnswer>(extraBufferCapacity = 4)
+    val answers: kotlinx.coroutines.flow.SharedFlow<ShareAnswer> = _answers
+
+    /** What the play/stop button should show: the tap's intent while on its way, else the server's state. */
+    val sharingShown: Boolean get() = _pending.value?.let { it.action == "start" } ?: (_session.value != null)
 
     private val _security = MutableStateFlow<Security?>(null)
     val security: StateFlow<Security?> = _security
@@ -231,8 +247,12 @@ object ConvoyBackend {
                 )
                 endLeftoverSession()
                 // A share just started from this car: send where it is now rather than waiting.
-                if (isPublisher) _localFix.value?.let { publish(it) }
+                if (isPublisher) {
+                    _pending.value?.let { Perf.since("tap-${it.action}", it.id, "drive started on the server") }
+                    _localFix.value?.let { publish(it) }
+                }
             },
+            listen(db.getReference("shareResults/$acct")) { s -> onShareResult(s) },
             listen(db.getReference("feeds/$acct")) { s ->
                 _shared.value = s.children.mapNotNull { f ->
                     val owner = f.key ?: return@mapNotNull null
@@ -393,6 +413,60 @@ object ConvoyBackend {
         val r = call("startShare", mapOf("recipients" to recipients, "scope" to scope))
         @Suppress("UNCHECKED_CAST")
         return (r["results"] as? Map<String, String>) ?: emptyMap()
+    }
+
+    // ---- Start / stop sharing (instant) -------------------------------------------------------
+
+    /**
+     * Start sharing this drive with [recipients]. Written straight to the database over the open
+     * connection: the screen flips at once, the write is queued if the car is offline, and the
+     * server answers in shareResults/{acct}. No function call in the driver's way.
+     */
+    fun requestShare(recipients: List<String>) = request("start", recipients)
+
+    /** Stop sharing this drive, the same instant way. */
+    fun requestStop() = request("stop", emptyList())
+
+    private fun request(action: String, recipients: List<String>) {
+        val acct = (_account.value as? Account.Ready)?.acct ?: return
+        val uid = _uid.value ?: return
+        val id = db.getReference("shareRequests").push().key ?: return
+        val t = System.currentTimeMillis()
+        _pending.value = Pending(id, action, t)
+        Perf.mark("tap-$action", id)
+        val body = mutableMapOf<String, Any>("id" to id, "uid" to uid, "action" to action, "ts" to t)
+        if (recipients.isNotEmpty()) body["recipients"] = recipients.withIndex().associate { (i, a) -> i.toString() to a }
+        db.getReference("shareRequests/$acct").setValue(body)
+            .addOnSuccessListener { Perf.since("tap-$action", id, "request reached the server") }
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Share request refused", e)
+                if (_pending.value?.id == id) _pending.value = null
+                _answers.tryEmit(ShareAnswer(action, 0, 0, false, "failed"))
+            }
+        // Online and no answer within 20 s: give the button back so the driver can try again.
+        CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            delay(20_000)
+            val p = _pending.value
+            if (p?.id == id && com.marvelapps.convoy.net.Connectivity.online.value) {
+                _pending.value = null
+                _answers.tryEmit(ShareAnswer(action, 0, 0, false, "timeout"))
+            }
+        }
+    }
+
+    private fun onShareResult(s: DataSnapshot) {
+        val id = s.child("id").getValue(String::class.java) ?: return
+        val p = _pending.value ?: return
+        if (p.id != id) return
+        Perf.since("tap-${p.action}", id, "server answered")
+        val results = s.child("results").children.mapNotNull { it.getValue(String::class.java) }
+        _pending.value = null
+        _answers.tryEmit(
+            ShareAnswer(
+                p.action, results.count { it == "active" }, results.count { it == "invited" },
+                results.any { it == "rate-limited" }, s.child("error").getValue(String::class.java),
+            )
+        )
     }
 
     /** A code for the car to show as a QR code; null when the @name is already secured. */

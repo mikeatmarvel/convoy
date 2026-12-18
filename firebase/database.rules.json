@@ -421,6 +421,39 @@
     "releasedAccounts": {
       ".read": false,
       ".write": false
+    },
+    "shareRequests": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".validate": "newData.hasChildren(['id','uid','action','ts']) && newData.child('uid').val() === auth.uid && newData.child('id').isString() && newData.child('id').val().length <= 40 && (newData.child('action').val() === 'start' || newData.child('action').val() === 'stop') && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
+        "recipients": {
+          "$i": {
+            ".validate": "newData.isString() && newData.val().length <= 40 && $i.length <= 2"
+          }
+        },
+        "id": {
+          ".validate": true
+        },
+        "uid": {
+          ".validate": true
+        },
+        "action": {
+          ".validate": true
+        },
+        "ts": {
+          ".validate": true
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "shareResults": {
+      "$acct": {
+        ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
+        ".write": false
+      }
     }
   }
 }

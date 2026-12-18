@@ -63,7 +63,16 @@ exports.setName = callable((c, uid, d) => c.setName(uid, d));
 exports.removeFollower = callable((c, uid, d) => c.removeFollower(uid, d.acct));
 
 // A publisher device wrote a position: copy it to each authorized viewer's feed.
-exports.onPublish = onValueWritten("/publish/{acct}", async (event) => {
+// Kept warm (one instance always running): these sit between the driver's tap and the map.
+const WARM = { minInstances: 1 };
+
+// The car asked to start or stop sharing (written straight to the database; see core.onShareRequest).
+exports.onShareRequest = onValueWritten({ ref: "/shareRequests/{acct}", ...WARM }, async (event) => {
+  if (!event.data.after.exists()) return;
+  await getCore().onShareRequest(event.params.acct, event.data.after.val());
+});
+
+exports.onPublish = onValueWritten({ ref: "/publish/{acct}", ...WARM }, async (event) => {
   if (!event.data.after.exists()) return;
   await getCore().onPublish(event.params.acct, event.data.after.val());
 });

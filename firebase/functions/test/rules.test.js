@@ -108,3 +108,16 @@ test("secure codes, phone numbers and released accounts are server only", () => 
     assert.equal(canWrite("uA", p, { acct: "A" }), false, p);
   }
 });
+
+test("a car's own device writes its share request; no one else can, and results are server only", () => {
+  const req = (extra = {}) => ({ id: "r1", uid: "uA", action: "start", ts: NOW, recipients: { 0: "B" }, ...extra });
+  assert.equal(canWrite("uA", "/shareRequests/A", req()), true);
+  assert.equal(canWrite("uA2", "/shareRequests/A", req({ uid: "uA2" })), true, "any of the car's devices");
+  assert.equal(canWrite("uA2", "/shareRequests/A", req()), false, "uid must be the writer");
+  assert.equal(canWrite("uB", "/shareRequests/A", req({ uid: "uB" })), false, "not another car");
+  assert.equal(canWrite("uA", "/shareRequests/A", req({ action: "hack" })), false);
+  assert.equal(canWrite("uA", "/shareRequests/A", req({ extra: 1 })), false);
+  assert.equal(canRead("uA2", "/shareResults/A"), true);
+  assert.equal(canRead("uB", "/shareResults/A"), false);
+  assert.equal(canWrite("uA", "/shareResults/A", { id: "r1" }), false);
+});

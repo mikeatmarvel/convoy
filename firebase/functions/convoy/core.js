@@ -187,6 +187,43 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
     return { firstName: first || null };
   }
 
+  // ---- Share requests ------------------------------------------------------------------------
+  //
+  // The car starts and stops sharing by writing `shareRequests/{acct}` straight to the database
+  // over its open connection (instant, and queued while offline) instead of calling a function.
+  // This trigger does the work with the same checks as the callables and answers in
+  // `shareResults/{acct}` { id, results?, error?, at }.
+
+  const STALE_REQUEST_MS = 30 * MINUTE;
+
+  async function onShareRequest(acct, req) {
+    if (!req || typeof req.id !== "string" || typeof req.uid !== "string") return null;
+    const done = await val(`shareResults/${acct}`);
+    if (done && done.id === req.id) return done; // already answered (retried trigger)
+    const t = now();
+    const answer = { id: req.id, at: t };
+    try {
+      const device = await val(`devices/${req.uid}`);
+      if (!device || device.acct !== acct) throw new ConvoyError("permission-denied", "not-your-car");
+      // A request queued offline for a long time is not what the driver wants now.
+      if (typeof req.ts !== "number" || t - req.ts > STALE_REQUEST_MS) throw new ConvoyError("failed-precondition", "stale");
+      if (req.action === "start") {
+        const recipients = Object.values(req.recipients || {});
+        const r = await startShare(req.uid, { recipients, scope: "drive" });
+        answer.results = r.results || {};
+      } else if (req.action === "stop") {
+        await stopShare(req.uid, {});
+      } else {
+        throw new ConvoyError("invalid-argument", "action");
+      }
+    } catch (e) {
+      answer.error = e instanceof ConvoyError ? e.reason : "failed";
+      if (!(e instanceof ConvoyError)) console.error("share request failed", e);
+    }
+    await db.ref(`shareResults/${acct}`).set(answer);
+    return answer;
+  }
+
   // ---- Securing an @name ---------------------------------------------------------------------
   //
   // A new @name must be secured within 10 minutes: the car shows a QR code, the driver's phone
@@ -462,19 +499,25 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
     const results = {};
     const granted = [];
     const invitees = [];
-    for (const r of recipients) {
-      if (r === me) { results[r] = "self"; continue; }
-      if (!(await val(`profiles/${r}`)) || (await isBlocked(me, r))) { results[r] = "unavailable"; continue; }
-      const theirs = await val(`grants/${r}/${me}`);
+    // Every recipient's checks at once: one round of reads, not five per person.
+    const checks = await Promise.all(recipients.map(async (r) => {
+      if (r === me) return { r, self: true };
+      const [profile, blocked, theirs, connected, existing] = await Promise.all([
+        val(`profiles/${r}`), isBlocked(me, r), val(`grants/${r}/${me}`), isConnection(me, r), val(`grants/${me}/${r}`),
+      ]);
+      return { r, profile, blocked, theirs, connected, existing };
+    }));
+    for (const { r, self, profile, blocked, theirs, connected, existing } of checks) {
+      if (self) { results[r] = "self"; continue; }
+      if (!profile || blocked) { results[r] = "unavailable"; continue; }
       const sharingWithMe = !!theirs && (theirs.state === "active" || theirs.state === "invited");
-      if ((await isConnection(me, r)) || sharingWithMe) {
+      if (connected || sharingWithMe) {
         const grant = { state: "active", scope, sessionId: session.id, createdAt: t, expiresAt };
         updates[`grants/${me}/${r}`] = grant;
         updates[`incoming/${r}/${me}`] = { state: "active", scope, expiresAt, since: t };
         granted.push([r, grant]);
         results[r] = "active";
       } else {
-        const existing = await val(`grants/${me}/${r}`);
         if (existing && existing.state === "invited" && existing.sessionId === session.id) { results[r] = "invited"; continue; }
         invitees.push(r);
       }
@@ -757,7 +800,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens, startSecure, completeSecure, releaseAccount, releaseUnsecured,
+    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, releaseAccount, releaseUnsecured,
   };
 }
 

@@ -540,3 +540,24 @@ test("accounts from before the rule get a window from now; @mmoa1 is kept with i
   const released = await core.releaseUnsecured();
   assert.deepEqual(released, [O]);
 });
+
+// ---- Share requests (written by the car straight to the database) ----------------------------
+
+test("a share request starts and stops this drive, answers once, and refuses stale or foreign requests", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const t0 = clock.t;
+  const a1 = await core.onShareRequest(A, { id: "r1", uid: "uA", action: "start", ts: t0, recipients: { 0: B } });
+  assert.equal(a1.error, undefined);
+  assert.equal(a1.results[B], "active");
+  assert.ok((await db.ref(`sessions/${A}`).get()).val(), "drive started");
+  assert.equal((await db.ref(`shareResults/${A}`).get()).val().id, "r1");
+  assert.equal((await core.onShareRequest(A, { id: "r1", uid: "uA", action: "start", ts: t0, recipients: { 0: B } })).id, "r1", "a retried trigger is answered from the record");
+
+  const a2 = await core.onShareRequest(A, { id: "r2", uid: "uA", action: "stop", ts: clock.t });
+  assert.equal(a2.error, undefined);
+  assert.equal((await db.ref(`sessions/${A}`).get()).val(), null, "drive stopped");
+
+  clock.t += 31 * MIN;
+  assert.equal((await core.onShareRequest(A, { id: "r3", uid: "uA", action: "start", ts: t0, recipients: { 0: B } })).error, "stale");
+  assert.equal((await core.onShareRequest(A, { id: "r4", uid: "uB", action: "start", ts: clock.t, recipients: { 0: A } })).error, "not-your-car");
+});

@@ -33,17 +33,17 @@ object ShareDefaults {
     fun audience(ctx: Context): List<String> =
         (ConvoyBackend.connections.value - excluded(ctx) - ConvoyBackend.blocked.value).toList()
 
-    data class Outcome(val active: Int, val invited: Int, val nobody: Boolean, val limited: Boolean)
-
-    /** Share this drive with the default audience. */
-    suspend fun shareNow(ctx: Context): Outcome {
+    /**
+     * Share this drive with the default audience. Returns at once: the request goes straight to the
+     * database (queued if offline) and the answer arrives on ConvoyBackend.answers.
+     * @return false when there's nobody to share with.
+     */
+    fun shareNow(ctx: Context): Boolean {
         val who = audience(ctx)
-        if (who.isEmpty()) return Outcome(0, 0, nobody = true, limited = false)
-        val results = ConvoyBackend.startShare(who, "drive")
-        val active = results.values.count { it == "active" }
-        val invited = results.values.count { it == "invited" }
-        if (active + invited > 0) LocationShareService.start(ctx)
-        return Outcome(active, invited, nobody = false, limited = results.values.any { it == "rate-limited" })
+        if (who.isEmpty()) return false
+        LocationShareService.start(ctx)
+        ConvoyBackend.requestShare(who)
+        return true
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -68,23 +68,18 @@ class ShareActionReceiver : BroadcastReceiver() {
         app.appScope.launch {
             try {
                 when (intent.action) {
-                    ShareActions.DRIVE -> {
-                        val o = runCatching { ShareDefaults.shareNow(app) }.getOrNull()
-                        toast(
-                            app,
-                            when {
-                                o == null -> app.getString(R.string.share_failed)
-                                o.nobody -> app.getString(R.string.share_nobody)
-                                o.active > 0 -> app.getString(R.string.shared_with_n, o.active)
-                                o.invited > 0 -> app.getString(R.string.invite_sent)
-                                o.limited -> app.getString(R.string.invites_limited)
-                                else -> app.getString(R.string.share_failed)
-                            },
-                        )
+                    ShareActions.DRIVE -> toast(
+                        app,
+                        when {
+                            !ShareDefaults.shareNow(app) -> app.getString(R.string.share_nobody)
+                            !com.marvelapps.convoy.net.Connectivity.online.value -> app.getString(R.string.share_when_online)
+                            else -> app.getString(R.string.share_starting)
+                        },
+                    )
+                    ShareActions.STOP -> {
+                        ConvoyBackend.requestStop()
+                        toast(app, app.getString(R.string.notif_stopped))
                     }
-                    ShareActions.STOP -> runCatching { ConvoyBackend.stopShare(null) }
-                        .onSuccess { toast(app, app.getString(R.string.notif_stopped)) }
-                        .onFailure { toast(app, app.getString(R.string.try_again)) }
                 }
             } catch (e: Exception) {
                 Log.w("ShareActions", "Notification action failed", e)
