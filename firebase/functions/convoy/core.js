@@ -206,6 +206,8 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
       const device = await val(`devices/${req.uid}`);
       if (!device || device.acct !== acct) throw new ConvoyError("permission-denied", "not-your-car");
       // A request queued offline for a long time is not what the driver wants now.
+      // Only a request clearly older than 30 minutes (queued while offline) is stale. A car clock
+      // that runs ahead is ignored; the car corrects its clock with the server's offset anyway.
       if (typeof req.ts !== "number" || t - req.ts > STALE_REQUEST_MS) throw new ConvoyError("failed-precondition", "stale");
       if (req.action === "start") {
         const recipients = Object.values(req.recipients || {});
@@ -425,8 +427,15 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
 
   // ---- Sharing -----------------------------------------------------------------------------
 
+  // A position's time comes from the car. If it's far from the server's clock (a car with a wrong
+  // clock), trust the server's: viewers judge "Live" against the server clock too.
+  const CLOCK_SLACK_MS = 5 * MINUTE;
+  const fixTime = (ts) => {
+    const t = now();
+    return typeof ts === "number" && Math.abs(t - ts) <= CLOCK_SLACK_MS ? Math.min(ts, t) : t;
+  };
   const feedEntry = (pub, session, grant, driverFirst) => ({
-    lat: pub.lat, lng: pub.lng, acc: pub.acc ?? null, ts: pub.ts,
+    lat: pub.lat, lng: pub.lng, acc: pub.acc ?? null, ts: fixTime(pub.ts),
     source: session.source, driverFirst: driverFirst || null, expiresAt: grant.expiresAt,
   });
 

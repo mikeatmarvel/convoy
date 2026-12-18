@@ -21,6 +21,7 @@ class ConvoyApp : Application() {
         // Keep last-known pins and queue location writes while the car has no signal (garages, tunnels).
         Firebase.database.setPersistenceEnabled(true)
         MapLibre.getInstance(this)
+        com.marvelapps.convoy.data.ServerClock.start()
         com.marvelapps.convoy.net.Connectivity.start(this)
     }
 

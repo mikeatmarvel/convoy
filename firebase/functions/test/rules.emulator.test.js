@@ -62,7 +62,7 @@ test("database rules in the emulator", { skip: host ? false : "emulator not runn
     await assertFails(write("uA", "publish/A", pos({ sessionId: "old" })));
     await assertFails(write("uA", "publish/A", pos({ lat: 91 })));
     await assertFails(write("uA", "publish/A", pos({ note: "hi" })));
-    await assertFails(write("uA", "publish/A", pos({ ts: Date.now() + 5 * 60e3 })));
+    await assertSucceeds(write("uA", "publish/A", pos({ ts: Date.now() + 5 * 60e3 }))); // a car clock running ahead is accepted
   });
 
   await t.test("published positions are readable only by the car's own devices", async () => {

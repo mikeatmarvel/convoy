@@ -69,7 +69,7 @@ test("only the session's publisher device writes positions, for the current sess
 test("positions are validated", () => {
   assert.equal(canWrite("uA", "/publish/A", pos({ lat: 91 })), false);
   assert.equal(canWrite("uA", "/publish/A", pos({ lng: "x" })), false);
-  assert.equal(canWrite("uA", "/publish/A", pos({ ts: NOW + 5 * 60e3 })), false, "no future timestamps");
+  assert.equal(canWrite("uA", "/publish/A", pos({ ts: NOW + 5 * 60e3 })), true, "a car clock running ahead is accepted; the server corrects the time");
   assert.equal(canWrite("uA", "/publish/A", pos({ acc: 12 })), true);
   assert.equal(canWrite("uA", "/publish/A", pos({ note: "hi" })), false, "no extra fields");
   assert.equal(canWrite("uA", "/publish/A", null), true, "the publisher can clear it");

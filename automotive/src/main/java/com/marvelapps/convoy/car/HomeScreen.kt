@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.data.ServerClock
 import com.marvelapps.convoy.net.Connectivity
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import android.content.Intent
@@ -124,7 +125,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
     /** For Convoy's own map: this car plus everyone sharing with it whose position is fresh. */
     private fun pins(): List<Vehicle> {
-        val now = System.currentTimeMillis()
+        val now = ServerClock.now()
         val profiles = ConvoyBackend.profiles.value
         val me = ConvoyBackend.localFix.value?.let {
             Vehicle(id = "self", name = ConvoyBackend.profile.value?.at ?: "", lat = it.latitude, lng = it.longitude,
@@ -144,7 +145,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun signature(): String {
-        val now = System.currentTimeMillis()
+        val now = ServerClock.now()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
             "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.online.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
@@ -218,7 +219,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val ownMap = applyMapMode()
-        val now = System.currentTimeMillis()
+        val now = ServerClock.now()
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val account = ConvoyBackend.account.value
         val limit = carContext.getCarService(ConstraintManager::class.java)

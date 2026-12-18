@@ -379,7 +379,7 @@
       "$acct": {
         ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
         ".write": "auth != null && root.child('sessions').child($acct).child('publisher').val() === auth.uid && (!newData.exists() || newData.child('sessionId').val() === root.child('sessions').child($acct).child('id').val())",
-        ".validate": "newData.hasChildren(['lat', 'lng', 'ts', 'sessionId']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180 && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('sessionId').isString()",
+        ".validate": "newData.hasChildren(['lat', 'lng', 'ts', 'sessionId']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180 && newData.child('ts').isNumber() && newData.child('sessionId').isString()",
         "lat": {},
         "lng": {},
         "ts": {},
@@ -426,7 +426,7 @@
       "$acct": {
         ".read": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
         ".write": "auth != null && root.child('devices').child(auth.uid).child('acct').val() === $acct",
-        ".validate": "newData.hasChildren(['id','uid','action','ts']) && newData.child('uid').val() === auth.uid && newData.child('id').isString() && newData.child('id').val().length <= 40 && (newData.child('action').val() === 'start' || newData.child('action').val() === 'stop') && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
+        ".validate": "newData.hasChildren(['id','uid','action','ts']) && newData.child('uid').val() === auth.uid && newData.child('id').isString() && newData.child('id').val().length <= 40 && (newData.child('action').val() === 'start' || newData.child('action').val() === 'stop') && newData.child('ts').isNumber()",
         "recipients": {
           "$i": {
             ".validate": "newData.isString() && newData.val().length <= 40 && $i.length <= 2"

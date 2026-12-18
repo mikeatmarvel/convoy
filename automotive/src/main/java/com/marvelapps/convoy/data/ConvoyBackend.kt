@@ -431,7 +431,7 @@ object ConvoyBackend {
         val acct = (_account.value as? Account.Ready)?.acct ?: return
         val uid = _uid.value ?: return
         val id = db.getReference("shareRequests").push().key ?: return
-        val t = System.currentTimeMillis()
+        val t = ServerClock.now()
         _pending.value = Pending(id, action, t)
         Perf.mark("tap-$action", id)
         val body = mutableMapOf<String, Any>("id" to id, "uid" to uid, "action" to action, "ts" to t)
@@ -505,8 +505,8 @@ object ConvoyBackend {
             mapOf(
                 "lat" to location.latitude, "lng" to location.longitude,
                 "acc" to location.accuracy.toDouble().coerceAtLeast(0.0),
-                // Never ahead of the server's clock check.
-                "ts" to minOf(location.time, System.currentTimeMillis()),
+                // On the server's clock, so a car whose own clock is wrong still shows as live.
+                "ts" to minOf(ServerClock.fromLocal(location.time), ServerClock.now()),
                 "sessionId" to session.id,
             )
         ).addOnFailureListener { Log.w(TAG, "Position not accepted", it) }

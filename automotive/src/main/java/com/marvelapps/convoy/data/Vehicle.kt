@@ -27,11 +27,11 @@ data class Vehicle(
 
     val hasFix: Boolean get() = lat != null && lng != null
 
-    fun isMoving(now: Long = System.currentTimeMillis()): Boolean =
+    fun isMoving(now: Long = ServerClock.now()): Boolean =
         speedMps > 1.5f && now - ts < 60_000
 
     /** "Moving · 34 mph", "Parked · 12 min ago", … */
-    fun status(now: Long = System.currentTimeMillis(), waitingText: String): String {
+    fun status(now: Long = ServerClock.now(), waitingText: String): String {
         if (!hasFix) return waitingText
         if (isMoving(now)) {
             val verb = if (isPerson) "Driving" else "Moving"

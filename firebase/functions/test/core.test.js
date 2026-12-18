@@ -561,3 +561,14 @@ test("a share request starts and stops this drive, answers once, and refuses sta
   assert.equal((await core.onShareRequest(A, { id: "r3", uid: "uA", action: "start", ts: t0, recipients: { 0: B } })).error, "stale");
   assert.equal((await core.onShareRequest(A, { id: "r4", uid: "uB", action: "start", ts: clock.t, recipients: { 0: A } })).error, "not-your-car");
 });
+
+test("a car with a wrong clock still shows as live: feed times fall back to the server's clock", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const { sessionId } = await core.startShare("uA", { recipients: [B], scope: "drive" });
+  await core.onPublish(A, { lat: 42.3, lng: -83.0, ts: clock.t - 3 * 60 * MIN, sessionId }); // car 3 h behind
+  assert.equal((await db.ref(`feeds/${B}/${A}`).get()).val().ts, clock.t);
+  await core.onPublish(A, { lat: 42.3, lng: -83.0, ts: clock.t + 2 * 60 * MIN, sessionId }); // car 2 h ahead
+  assert.equal((await db.ref(`feeds/${B}/${A}`).get()).val().ts, clock.t);
+  await core.onPublish(A, { lat: 42.3, lng: -83.0, ts: clock.t - 20e3, sessionId }); // a normal fix, 20 s old
+  assert.equal((await db.ref(`feeds/${B}/${A}`).get()).val().ts, clock.t - 20e3);
+});

@@ -9,12 +9,12 @@ enum class Freshness { LIVE, RECENT, OFFLINE;
         const val LIVE_MS = 2 * 60_000L
         const val OFFLINE_MS = 10 * 60_000L
 
-        fun of(ts: Long, now: Long = System.currentTimeMillis()): Freshness = when {
+        fun of(ts: Long, now: Long = ServerClock.now()): Freshness = when {
             now - ts < LIVE_MS -> LIVE
             now - ts < OFFLINE_MS -> RECENT
             else -> OFFLINE
         }
 
-        fun minutesAgo(ts: Long, now: Long = System.currentTimeMillis()) = ((now - ts).coerceAtLeast(0) / 60_000).toInt()
+        fun minutesAgo(ts: Long, now: Long = ServerClock.now()) = ((now - ts).coerceAtLeast(0) / 60_000).toInt()
     }
 }

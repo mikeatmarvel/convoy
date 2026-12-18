@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.data.ServerClock
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -28,7 +29,7 @@ object PinColors {
      * color from the palette so they're easy to tell apart. Otherwise: a car's chosen color, or the
      * usual moving/parked/person colors.
      */
-    fun of(v: Vehicle, autoColors: Boolean, now: Long = System.currentTimeMillis()): Int {
+    fun of(v: Vehicle, autoColors: Boolean, now: Long = ServerClock.now()): Int {
         if (v.isOwnerPhone) return ConvoyTokens.PIN_ME
         if (autoColors) return Color.parseColor(PALETTE[Math.floorMod(v.id.hashCode(), PALETTE.size)].second)
         v.color?.let { return runCatching { Color.parseColor(it) }.getOrNull() ?: ConvoyTokens.PIN_CAR_PARKED }

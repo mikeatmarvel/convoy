@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.data.ServerClock
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.car.app.CarContext
@@ -113,6 +114,6 @@ class SecureScreen(carContext: CarContext) : Screen(carContext) {
 /** "7 min left to secure it", or that the clock waits while sharing. Shared with the main screen row. */
 fun secureTimeText(carContext: CarContext): String {
     val by = ConvoyBackend.security.value?.secureBy ?: return carContext.getString(R.string.secure_paused)
-    val min = ((by - System.currentTimeMillis()).coerceAtLeast(0) + 59_999) / 60_000
+    val min = ((by - ServerClock.now()).coerceAtLeast(0) + 59_999) / 60_000
     return carContext.getString(R.string.secure_left, min.toInt())
 }

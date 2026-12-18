@@ -1,5 +1,6 @@
 package com.marvelapps.convoy.car
 
+import com.marvelapps.convoy.data.ServerClock
 import androidx.core.content.ContextCompat
 import android.os.Build
 import android.content.pm.PackageManager
@@ -542,7 +543,7 @@ class SharerDetailScreen(
 ) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
-        val now = System.currentTimeMillis()
+        val now = ServerClock.now()
         val shared = ConvoyBackend.shared.value[owner]
         val profile = ConvoyBackend.profiles.value[owner]
 
