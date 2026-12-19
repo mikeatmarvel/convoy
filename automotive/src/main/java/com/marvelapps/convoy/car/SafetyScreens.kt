@@ -170,7 +170,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.connections).collect { invalidate() }
+                merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.connections, ConvoyBackend.profile).collect { invalidate() }
             }
         }
     }
@@ -199,6 +199,19 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 )
             }
+            .addItem(
+                // This car's pin color on everyone's map.
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.pin_color_title))
+                    .addText(pinColorName())
+                    .setImage(
+                        MapPins.swatch(ConvoyBackend.profile.value?.handle, myColor()),
+                        Row.IMAGE_TYPE_ICON,
+                    )
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(PinColorScreen(carContext)) }
+                    .build()
+            )
             .addItem(
                 // Who ▶ on the main screen shares with: everyone connected, minus anyone switched off.
                 Row.Builder()
@@ -255,6 +268,56 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
         return ListTemplate.Builder()
             .setTitle(carContext.getString(R.string.settings))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+private fun SettingsScreen.myColor(): Int {
+    val acct = (ConvoyBackend.account.value as? ConvoyBackend.Account.Ready)?.acct ?: "self"
+    return MapPins.colorOf(acct, ConvoyBackend.profile.value?.color)
+}
+
+private fun SettingsScreen.pinColorName(): String {
+    val hex = PinColors.hex(myColor())
+    return PinColors.PALETTE.firstOrNull { it.second.equals(hex, ignoreCase = true) }?.first ?: hex
+}
+
+/** Pick this car's pin color: the same color on every car's map. */
+class PinColorScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { ConvoyBackend.profile.collect { invalidate() } }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val handle = ConvoyBackend.profile.value?.handle
+        val acct = (ConvoyBackend.account.value as? ConvoyBackend.Account.Ready)?.acct ?: "self"
+        val current = PinColors.hex(MapPins.colorOf(acct, ConvoyBackend.profile.value?.color))
+        val list = ItemList.Builder()
+        PinColors.PALETTE.forEach { (name, hex) ->
+            val selected = hex.equals(current, ignoreCase = true)
+            list.addItem(
+                Row.Builder()
+                    .setTitle(name)
+                    .apply { if (selected) addText(carContext.getString(R.string.pin_color_current)) }
+                    .setImage(MapPins.swatch(handle, android.graphics.Color.parseColor(hex)), Row.IMAGE_TYPE_ICON)
+                    .setOnClickListener {
+                        if (selected) return@setOnClickListener
+                        // App scope: this screen closes right away, the change finishes anyway.
+                        (carContext.applicationContext as com.marvelapps.convoy.ConvoyApp).appScope.launch {
+                            runCatching { ConvoyBackend.setColor(hex) }
+                                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_SHORT).show() }
+                        }
+                        screenManager.pop()
+                    }
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle(carContext.getString(R.string.pin_color_title))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()

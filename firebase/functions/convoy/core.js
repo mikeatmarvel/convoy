@@ -57,6 +57,8 @@ const SECURE_URL = "https://convoy-c1dbd.web.app/s/";
 // No 0/O, 1/I/L: codes are read off a car screen and may be typed by hand.
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MAX_ACCOUNTS_PER_PHONE = 5;
+// Pin colors a driver can pick (design system palette; the car app shows the same eight).
+const PIN_COLORS = ["#1A73E8", "#D93025", "#188038", "#F29900", "#9334E6", "#12B5CB", "#E52592", "#5F6368"];
 // Owner-approved: these @names were set up before phone verification existed.
 const PRESECURED = { mmoa1: "+13137174514", angeloq: "+12489807858" };
 
@@ -170,6 +172,15 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
       [`accountDevices/${acct}/${uid}`]: { kind, linkedAt: t },
     });
     return { acct, handle: n.handle, driverId };
+  }
+
+  /** The car's pin color on everyone's map. One of the design system's pin colors. */
+  async function setColor(uid, input = {}) {
+    const { acct } = await accountOf(uid);
+    const color = String(input.color || "").toUpperCase();
+    if (!PIN_COLORS.includes(color)) throw new ConvoyError("invalid-argument", "color", "Pick one of the colors shown.");
+    await db.ref(`profiles/${acct}/color`).set(color);
+    return { color };
   }
 
   /** Add or change the current driver's name. Only the first name is ever shown to others. */
@@ -810,7 +821,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
 
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
-    extendShare, acceptInvite, declineInvite, block, unblock, report, setName, removeFollower, endSession, accountOf,
+    extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
     onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, releaseAccount, releaseUnsecured,
   };
 }

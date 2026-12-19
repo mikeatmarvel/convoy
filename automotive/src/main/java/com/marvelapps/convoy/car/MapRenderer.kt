@@ -21,17 +21,16 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory.circleColor
-import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
-import org.maplibre.android.style.layers.PropertyFactory.circleRadius
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.textAnchor
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
+import com.marvelapps.convoy.data.Freshness
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.textFont
 import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
@@ -143,7 +142,7 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
     override fun onClick(x: Float, y: Float) {
         val m = map ?: return
-        val hit = m.queryRenderedFeatures(PointF(x, y), LAYER_DOT, LAYER_HALO).firstOrNull()
+        val hit = m.queryRenderedFeatures(PointF(x, y), LAYER_DOT).firstOrNull()
         hit?.getStringProperty("id")?.let { focus(it) }
     }
 
@@ -274,19 +273,14 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
     private fun addVehicleLayers(s: Style) {
         s.addSource(GeoJsonSource(SOURCE))
-
-        // Each feature carries its pin color (PinColors.of), so chosen and auto colors just work.
-        val color = Expression.toColor(Expression.get("color"))
-
+        // The same badges as on the car's Google map (MapPins): the car's color, its letters, and a
+        // green ring while live. Images are added to the style as they're needed (pushData).
         s.addLayer(
-            CircleLayer(LAYER_HALO, SOURCE).withProperties(
-                circleRadius(28f), circleColor(color), circleOpacity(0.25f),
-            )
-        )
-        s.addLayer(
-            CircleLayer(LAYER_DOT, SOURCE).withProperties(
-                circleRadius(14f), circleColor(color),
-                circleStrokeColor(ConvoyTokens.PIN_RING), circleStrokeWidth(4f),
+            SymbolLayer(LAYER_DOT, SOURCE).withProperties(
+                iconImage(Expression.get("icon")),
+                iconSize(0.85f),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
             )
         )
         s.addLayer(
@@ -307,17 +301,22 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
     }
 
     private fun pushData() {
-        val source = style?.getSourceAs<GeoJsonSource>(SOURCE) ?: return
+        val st = style ?: return
+        val source = st.getSourceAs<GeoJsonSource>(SOURCE) ?: return
         val now = ServerClock.now()
         val features = vehicles.filter { it.hasFix }.map { v ->
+            val color = v.color?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: MapPins.colorOf(v.id, null)
+            val handle = v.name.removePrefix("@")
+            val live = v.isThisCar || Freshness.of(v.ts, now) == Freshness.LIVE
+            val id = MapPins.imageId(v.isThisCar, handle, color, live)
+            if (st.getImage(id) == null) {
+                st.addImage(id, if (v.isThisCar) MapPins.meBitmap(carContext, color) else MapPins.personBitmap(handle, color, live))
+            }
             Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(v.lng!!, v.lat!!)).apply {
                 addStringProperty("id", v.id)
                 addStringProperty("name", if (v.isThisCar && v.name.isBlank()) "This car" else v.name)
                 addBooleanProperty("self", v.isThisCar)
-                addBooleanProperty("ownerPhone", v.isOwnerPhone)
-                addBooleanProperty("person", v.isPerson)
-                addBooleanProperty("moving", v.isMoving(now))
-                addStringProperty("color", PinColors.hex(PinColors.of(v, DisplayPrefs.autoColors(carContext), now)))
+                addStringProperty("icon", id)
             }
         }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -329,7 +328,6 @@ class MapRenderer(private val carContext: CarContext) : SurfaceCallback {
 
         const val TAG = "MapRenderer"
         const val SOURCE = "vehicles"
-        const val LAYER_HALO = "vehicles-halo"
         const val LAYER_DOT = "vehicles-dot"
         const val LAYER_LABEL = "vehicles-label"
     }

@@ -572,3 +572,10 @@ test("a car with a wrong clock still shows as live: feed times fall back to the 
   await core.onPublish(A, { lat: 42.3, lng: -83.0, ts: clock.t - 20e3, sessionId }); // a normal fix, 20 s old
   assert.equal((await db.ref(`feeds/${B}/${A}`).get()).val().ts, clock.t - 20e3);
 });
+
+test("a car picks its pin color from the palette; it's public on the profile", async () => {
+  const { core, db, A } = await threeCars();
+  assert.deepEqual(await core.setColor("uA", { color: "#e52592" }), { color: "#E52592" });
+  assert.equal((await db.ref(`profiles/${A}/color`).get()).val(), "#E52592");
+  await assert.rejects(core.setColor("uA", { color: "#123456" }), /colors shown/);
+});

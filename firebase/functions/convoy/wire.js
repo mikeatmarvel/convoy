@@ -59,6 +59,7 @@ exports.declineInvite = callable((c, uid, d) => c.declineInvite(uid, d));
 exports.block = callable((c, uid, d) => c.block(uid, d.acct));
 exports.unblock = callable((c, uid, d) => c.unblock(uid, d.acct));
 exports.report = callable((c, uid, d) => c.report(uid, d));
+exports.setColor = callable((c, uid, d) => c.setColor(uid, d));
 exports.setName = callable((c, uid, d) => c.setName(uid, d));
 exports.removeFollower = callable((c, uid, d) => c.removeFollower(uid, d.acct));
 

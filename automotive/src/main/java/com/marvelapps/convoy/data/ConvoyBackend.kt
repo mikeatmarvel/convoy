@@ -36,7 +36,11 @@ object ConvoyBackend {
         data class Ready(val acct: String) : Account
     }
 
-    data class Profile(val handle: String, val driverFirst: String?, val followers: Int, val following: Int) {
+    data class Profile(
+        val handle: String, val driverFirst: String?, val followers: Int, val following: Int,
+        /** Pin color the car picked ("#1A73E8"); null until it picks one. */
+        val color: String? = null,
+    ) {
         val at: String get() = "@$handle"
     }
 
@@ -477,6 +481,13 @@ object ConvoyBackend {
         return SecureCode(r["code"] as String, r["url"] as String)
     }
 
+    /** This car's pin color on everyone's map. Shows here at once; the server confirms. */
+    suspend fun setColor(hex: String) {
+        val before = _profile.value
+        _profile.value = before?.copy(color = hex)
+        try { call("setColor", mapOf("color" to hex)) } catch (e: Exception) { _profile.value = before; throw e }
+    }
+
     suspend fun setName(first: String, last: String) { call("setName", mapOf("firstName" to first, "lastName" to last)) }
     suspend fun removeFollower(acct: String) { call("removeFollower", mapOf("acct" to acct)) }
     suspend fun acceptInvite(owner: String) { call("acceptInvite", mapOf("owner" to owner)) }
@@ -521,6 +532,7 @@ object ConvoyBackend {
         return Profile(
             handle, s.child("driverFirst").getValue(String::class.java),
             s.long("followers").toInt(), s.long("following").toInt(),
+            s.child("color").getValue(String::class.java),
         )
     }
 

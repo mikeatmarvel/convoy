@@ -123,17 +123,28 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         invalidate()
     }
 
+    /** This car's own pin color (picked in Settings, else from its account). */
+    private fun myPinColor(): Int {
+        val acct = (ConvoyBackend.account.value as? Account.Ready)?.acct ?: "self"
+        return MapPins.colorOf(acct, ConvoyBackend.profile.value?.color)
+    }
+
     /** For Convoy's own map: this car plus everyone sharing with it whose position is fresh. */
     private fun pins(): List<Vehicle> {
         val now = ServerClock.now()
         val profiles = ConvoyBackend.profiles.value
         val me = ConvoyBackend.localFix.value?.let {
             Vehicle(id = "self", name = ConvoyBackend.profile.value?.at ?: "", lat = it.latitude, lng = it.longitude,
-                ts = it.time, isThisCar = true, speedMps = it.speed)
+                ts = ServerClock.fromLocal(it.time), isThisCar = true, speedMps = it.speed, color = PinColors.hex(myPinColor()))
         }
         val others = ConvoyBackend.shared.value.values
             .filter { it.expiresAt > now && Freshness.of(it.ts, now) != Freshness.OFFLINE }
-            .map { s -> Vehicle(id = s.owner, name = profiles[s.owner]?.at ?: "", lat = s.lat, lng = s.lng, ts = s.ts) }
+            .map { s ->
+                Vehicle(
+                    id = s.owner, name = profiles[s.owner]?.at ?: "", lat = s.lat, lng = s.lng, ts = s.ts,
+                    color = PinColors.hex(MapPins.colorOf(s.owner, profiles[s.owner]?.color)),
+                )
+            }
         return listOfNotNull(me) + others
     }
 
@@ -363,7 +374,10 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             // Convoy's own badge: their color and the first letters of their @name (the car's map
             // allows no longer label, and no color with an image marker).
             val placeMarker = PlaceMarker.Builder()
-                .setIcon(MapPins.person(s.owner, p?.handle), PlaceMarker.TYPE_IMAGE)
+                .setIcon(
+                    MapPins.person(p?.handle, MapPins.colorOf(s.owner, p?.color), Freshness.of(s.ts, now) == Freshness.LIVE),
+                    PlaceMarker.TYPE_IMAGE,
+                )
                 .build()
             val place = Place.Builder(CarLocation.create(s.lat, s.lng))
                 .setMarker(placeMarker)
@@ -426,7 +440,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
 
         ConvoyBackend.localFix.value?.let { fix ->
             val anchorMarker = PlaceMarker.Builder()
-                .setIcon(MapPins.me(carContext), PlaceMarker.TYPE_IMAGE)
+                .setIcon(MapPins.me(carContext, myPinColor()), PlaceMarker.TYPE_IMAGE)
                 .build()
             val anchorPlace = Place.Builder(CarLocation.create(fix.latitude, fix.longitude))
                 .setMarker(anchorMarker)
