@@ -43,5 +43,20 @@
     "predeploy": [
       "cd \"$PROJECT_DIR/../app\" && flutter build web && rm -rf \"$PROJECT_DIR/public\" && cp -R build/web \"$PROJECT_DIR/public\""
     ]
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "database": {
+      "port": 9000
+    },
+    "functions": {
+      "port": 5001
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
   }
 }
