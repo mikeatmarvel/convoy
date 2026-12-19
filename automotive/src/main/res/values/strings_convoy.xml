@@ -108,6 +108,8 @@
     <string name="share_invited">Invited</string>
     <string name="offline_title">No internet</string>
     <string name="offline_text">Connect to Wi-Fi or your phone\'s hotspot</string>
+    <string name="unreachable_title">Can\'t reach Convoy</string>
+    <string name="unreachable_text">The car is online but Convoy is blocked. Use Wi-Fi or your phone\'s hotspot</string>
     <string name="offline_settings_hint">Open the car\'s Settings › Wi-Fi to join your phone\'s hotspot</string>
     <string name="share_starting">Starting to share…</string>
     <string name="share_when_online">Will share when connected</string>

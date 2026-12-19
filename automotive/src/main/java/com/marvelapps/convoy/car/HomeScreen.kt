@@ -98,7 +98,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                         ConvoyBackend.account, ConvoyBackend.profile, ConvoyBackend.grants, ConvoyBackend.session,
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
                         ConvoyBackend.invited, ConvoyBackend.invites, ConvoyBackend.security,
-                        ConvoyBackend.pending, Connectivity.online,
+                        ConvoyBackend.pending, Connectivity.status,
                     ).collect {
                         if (surfaceSet) renderer.setVehicles(pins())
                         offerSetupOnce()
@@ -148,7 +148,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val now = ServerClock.now()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
-            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.online.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
+            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.status.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
     }
@@ -268,8 +268,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         if (!online) {
             addRow(
                 Row.Builder()
-                    .setTitle(carContext.getString(R.string.offline_title))
-                    .addText(carContext.getString(R.string.offline_text))
+                    .setTitle(carContext.getString(offlineTitle()))
+                    .addText(carContext.getString(offlineText()))
                     .setImage(icon(R.drawable.ic_wifi_off, CarColor.createCustom(ConvoyTokens.DANGER, ConvoyTokens.DANGER_DARK)), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener(ParkedOnlyOnClickListener.create { openWifiSettings() })
@@ -529,6 +529,13 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         CarToast.makeText(carContext, text, CarToast.LENGTH_SHORT).show()
         doInvalidate(signature())
     }
+
+    /** No network at all, or a network that can't reach Convoy (the fix is the same: a hotspot). */
+    private fun offlineTitle() =
+        if (Connectivity.status.value == Connectivity.Status.SERVER_UNREACHABLE) R.string.unreachable_title else R.string.offline_title
+
+    private fun offlineText() =
+        if (Connectivity.status.value == Connectivity.Status.SERVER_UNREACHABLE) R.string.unreachable_text else R.string.offline_text
 
     private fun openWifiSettings() {
         val tries = listOf(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))

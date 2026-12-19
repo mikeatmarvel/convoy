@@ -55,7 +55,7 @@ object Diagnostics {
         scope.launch {
             // Report at once on anything important, and once a minute regardless.
             launch {
-                combine(ConvoyBackend.account, ConvoyBackend.session, ConvoyBackend.pending, Connectivity.online) { a, s, p, o -> "$a|${s?.id}|${p?.id}|$o" }
+                combine(ConvoyBackend.account, ConvoyBackend.session, ConvoyBackend.pending, Connectivity.status) { a, s, p, o -> "$a|${s?.id}|${p?.id}|$o" }
                     .distinctUntilChanged()
                     .collect { write(app) }
             }
@@ -83,6 +83,9 @@ object Diagnostics {
             "device" to "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
             "clockOffsetMs" to (ServerClock.now() - System.currentTimeMillis()),
             "online" to Connectivity.online.value,
+            "connection" to Connectivity.status.value.name,
+            "network" to Connectivity.transports.ifEmpty { "none" },
+            "networkValidated" to Connectivity.validated,
             "locationFine" to granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION),
             "locationBackground" to granted(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION),
             "fixes" to fixes,

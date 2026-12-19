@@ -55,7 +55,7 @@ class LocationShareService : LifecycleService(), LocationListener {
             }
             // Keep the notification's buttons in step with sharing: start one, or +1 hour / Stop.
             lifecycleScope.launch {
-                combine(ConvoyBackend.grants, ConvoyBackend.blocked, com.marvelapps.convoy.net.Connectivity.online) { g, _, _ -> g }.collect {
+                combine(ConvoyBackend.grants, ConvoyBackend.blocked, com.marvelapps.convoy.net.Connectivity.status) { g, _, _ -> g }.collect {
                     getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
                 }
             }
@@ -124,7 +124,9 @@ class LocationShareService : LifecycleService(), LocationListener {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (!com.marvelapps.convoy.net.Connectivity.online.value) {
-            builder.setContentTitle(getString(R.string.offline_title)).setContentText(getString(R.string.offline_text))
+            val unreachable = com.marvelapps.convoy.net.Connectivity.status.value == com.marvelapps.convoy.net.Connectivity.Status.SERVER_UNREACHABLE
+            builder.setContentTitle(getString(if (unreachable) R.string.unreachable_title else R.string.offline_title))
+                .setContentText(getString(if (unreachable) R.string.unreachable_text else R.string.offline_text))
         }
         if (grants.isEmpty()) {
             if (com.marvelapps.convoy.net.Connectivity.online.value) builder.setContentText(getString(R.string.notif_text))
