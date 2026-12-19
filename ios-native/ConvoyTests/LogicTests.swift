@@ -1,0 +1,107 @@
+import CoreLocation
+import XCTest
+@testable import Convoy
+
+final class LogicTests: XCTestCase {
+    func testFreshnessMatchesTheCar() {
+        let now: Int64 = 10_000_000
+        XCTAssertEqual(Freshness.of(now - 119_999, now: now), .live)
+        XCTAssertEqual(Freshness.of(now - 120_000, now: now), .recent)
+        XCTAssertEqual(Freshness.of(now - 600_000, now: now), .offline)
+        XCTAssertEqual(Freshness.text(now - 4 * 60_000, now: now), "Updated 4 min ago")
+        XCTAssertEqual(Freshness.text(now + 5_000, now: now), "Live", "a fix slightly ahead of the clock is live")
+    }
+
+    func testSearchTokensMatchTheServer() {
+        XCTAssertEqual(PeopleSearch.token("@Antaran.Family"), "antaran,family")
+        XCTAssertEqual(PeopleSearch.token("  José María"), "jose")
+        XCTAssertEqual(PeopleSearch.token("a!b#c_1"), "abc_1")
+        XCTAssertTrue(PeopleSearch.matches("fam", handle: "antaran.family", first: nil))
+        XCTAssertTrue(PeopleSearch.matches("mar", handle: "x_y", first: "José María"))
+        XCTAssertFalse(PeopleSearch.matches("zed", handle: "antaran.family", first: "Al"))
+    }
+
+    func testPinColorsMatchTheCar() {
+        XCTAssertEqual(PinPalette.hex(acct: "-OabcXYZ", chosen: "#e52592"), "#E52592")
+        XCTAssertEqual(PinPalette.hex(acct: "a", chosen: nil), PinPalette.all[97 % 8].hex)
+        XCTAssertEqual(PinPalette.hex(acct: "hello", chosen: nil), PinPalette.all[99162322 % 8].hex)
+        // "polygenelubricants".hashCode() is Int.MIN_VALUE: floorMod must not go negative.
+        XCTAssertEqual(PinPalette.hex(acct: "polygenelubricants", chosen: nil), PinPalette.all[0].hex)
+        XCTAssertEqual(PinPalette.hex(acct: "a", chosen: "red"), PinPalette.all[1].hex, "a bad color falls back")
+        XCTAssertEqual(PinPalette.initials("m.antaran"), "MA")
+        XCTAssertEqual(PinPalette.initials(nil), "?")
+    }
+
+    func testDistanceUnits() {
+        let us = Locale(identifier: "en_US"), de = Locale(identifier: "de_DE")
+        XCTAssertEqual(Format.distance(100, locale: us), "350 ft")
+        XCTAssertEqual(Format.distance(1609.344 * 2.34, locale: us), "2.3 mi")
+        XCTAssertEqual(Format.distance(1609.344 * 48.2, locale: us), "48 mi")
+        XCTAssertEqual(Format.distance(1609.344 * 2.34, locale: Locale(identifier: "en_GB")), "2.3 mi")
+        XCTAssertEqual(Format.distance(344, locale: de), "340 m")
+        XCTAssertEqual(Format.distance(3440, locale: de), "3,4 km")
+    }
+
+    func testDirectionsURL() {
+        XCTAssertEqual(Directions.url(lat: 42.3314, lng: -83.0458).absoluteString, "maps://?daddr=42.331400,-83.045800&dirflg=d")
+    }
+
+    func testPhoneNumbers() {
+        XCTAssertEqual(PhoneSecurer.e164("(313) 555-0123"), "+13135550123")
+        XCTAssertEqual(PhoneSecurer.e164("1 313 555 0123"), "+13135550123")
+        XCTAssertEqual(PhoneSecurer.e164("+44 7700 900123"), "+447700900123")
+        XCTAssertNil(PhoneSecurer.e164("555-0123"))
+    }
+
+    func testWhenAPositionIsSent() {
+        func fix(_ lat: Double, _ t: TimeInterval, acc: Double = 5) -> CLLocation {
+            CLLocation(coordinate: .init(latitude: lat, longitude: -83), altitude: 0, horizontalAccuracy: acc, verticalAccuracy: 1, timestamp: Date(timeIntervalSince1970: t))
+        }
+        let a = fix(42, 1000)
+        XCTAssertTrue(ConvoyStore.shouldSend(a, after: nil))
+        XCTAssertFalse(ConvoyStore.shouldSend(fix(42.001, 1001), after: a), "at most every 2 seconds")
+        XCTAssertTrue(ConvoyStore.shouldSend(fix(42.001, 1002), after: a), "moved")
+        XCTAssertFalse(ConvoyStore.shouldSend(fix(42.00001, 1030), after: a), "parked: quiet")
+        XCTAssertTrue(ConvoyStore.shouldSend(fix(42, 1060), after: a), "parked: heartbeat")
+        XCTAssertFalse(ConvoyStore.shouldSend(fix(42.001, 1010, acc: 60), after: a), "much worse fix")
+    }
+
+    func testServerAnswersInPlainWords() {
+        XCTAssertEqual(Reason.answer(ShareAnswer(action: .start, active: 2, invited: 1)), "Sharing with 3")
+        XCTAssertFalse(ShareAnswer(action: .start).succeeded, "a start that reached no one is a failure")
+        XCTAssertEqual(Reason.answer(ShareAnswer(action: .start, error: "publisher-elsewhere")), "Already sharing from another device")
+        XCTAssertTrue(ShareAnswer(action: .stop).succeeded)
+    }
+}
+
+final class CarPlayModelTests: XCTestCase {
+    private func person(_ acct: String, meters: Double?, onMap: Bool = true, freshness: String = "Live") -> CarPlayModel.PersonRow {
+        .init(acct: acct, title: acct, initials: "AA", hex: "#1A73E8", live: true, onMap: onMap, freshness: freshness, source: "from the car",
+              distance: meters.map { "\($0) m" }, meters: meters, lat: 1, lng: 1, until: "5 PM", seesMe: false)
+    }
+
+    func testMapShowsTheTwelveNearestWithARecentPosition() {
+        var m = CarPlayModel()
+        m.people = (1...20).map { person("p\($0)", meters: Double(100 - $0)) } + [person("old", meters: 1, onMap: false)]
+        XCTAssertEqual(m.pins.count, 12)
+        XCTAssertEqual(m.pins.first?.acct, "p20")
+        XCTAssertFalse(m.pins.contains { $0.acct == "old" })
+    }
+
+    func testMovingIsNotAnEventButStartingIs() {
+        var a = CarPlayModel(), b = CarPlayModel()
+        a.people = [person("x", meters: 100)]
+        b.people = [person("x", meters: 900, freshness: "Updated 3 min ago")]
+        XCTAssertNotEqual(a, b)
+        XCTAssertEqual(a.events, b.events, "distance and age wait for Apple's 10 second minimum")
+        XCTAssertEqual(a.pinEvents, b.pinEvents)
+        b.people.append(person("y", meters: 5))
+        XCTAssertNotEqual(a.events, b.events)
+        XCTAssertNotEqual(a.pinEvents, b.pinEvents)
+    }
+
+    func testRefreshLimitsAreApples() {
+        XCTAssertGreaterThanOrEqual(CarPlayModel.listRefresh, 10)
+        XCTAssertGreaterThanOrEqual(CarPlayModel.mapRefresh, 60)
+    }
+}

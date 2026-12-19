@@ -1,0 +1,509 @@
+import CoreLocation
+import FirebaseAuth
+import FirebaseDatabase
+import Foundation
+import Network
+import Observation
+
+/// This phone's Convoy identity and everything it shares and sees. The single source of truth for
+/// both the iPhone screens and CarPlay; neither talks to Firebase itself.
+///
+/// The phone signs in anonymously; that sign-in is this device's credential, and `devices/{uid}`
+/// points it at its account (the same identity model as the Android Automotive app). The phone
+/// only ever writes its own position, to `publish/{acct}`, and only while it is the session's
+/// publisher. Everything else goes through Cloud Functions, which enforce who may see what.
+@MainActor
+@Observable
+final class ConvoyStore {
+    enum Connection: Equatable { case online, noNetwork, serverUnreachable }
+
+    // MARK: State
+
+    private(set) var uid: String?
+    private(set) var account: AccountState = .loading
+    private(set) var profile: Profile?
+    private(set) var myName = MyName()
+    private(set) var security: Security?
+
+    private(set) var following: Set<String> = []
+    /// Everyone following this phone. Following never shares location.
+    private(set) var followers: Set<String> = []
+    private(set) var blocked: Set<String> = []
+    /// Public profiles of the other accounts on screen.
+    private(set) var profiles: [String: Profile] = [:]
+
+    private(set) var session: ShareSession?
+    private var grantsRaw: [String: Grant] = [:]
+    private var invitedRaw: [String: Grant] = [:]
+    private var sharedRaw: [String: SharedPosition] = [:]
+    private var invitesRaw: [String: Invite] = [:]
+
+    /// Set the moment start or stop is tapped, so the screen changes at once; cleared by the answer.
+    private(set) var pending: PendingShare?
+    /// The last answer or message worth a short banner. The iPhone shows it and clears it; CarPlay
+    /// shows only failures of something tapped there.
+    var notice: Notice?
+
+    struct Notice: Equatable, Identifiable {
+        let id = UUID()
+        let text: String
+        var isError = false
+    }
+
+    func say(_ text: String, error: Bool = false) { notice = Notice(text: text, isError: error) }
+
+    private(set) var connection: Connection = .online
+    private(set) var localFix: CLLocation?
+    /// The server's time, refreshed every few seconds so ages, countdowns and expiry stay honest.
+    private(set) var now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+
+    // MARK: Derived
+
+    /// They follow each other: a share reaches them at once, without an invite.
+    var connections: Set<String> { following.intersection(followers) }
+    /// Who can see this phone right now.
+    var grants: [String: Grant] { grantsRaw.filter { $0.value.expiresAt > now } }
+    /// Invites this phone sent that wait for an answer. Those people see nothing yet.
+    var invited: [String: Grant] { invitedRaw.filter { $0.value.expiresAt > now } }
+    /// Invites to see someone else, newest first.
+    var invites: [Invite] {
+        invitesRaw.values.filter { $0.expiresAt > now && !blocked.contains($0.owner) }.sorted { $0.since > $1.since }
+    }
+    /// People sharing with this phone whose share hasn't ended.
+    var shared: [SharedPosition] {
+        sharedRaw.values.filter { $0.expiresAt > now && !blocked.contains($0.owner) }.sorted { ($0.ts, $0.owner) > ($1.ts, $1.owner) }
+    }
+    /// The ones recent enough to place on a map.
+    var visible: [SharedPosition] { shared.filter { Freshness.of($0.ts, now: now) != .offline } }
+
+    var online: Bool { connection == .online }
+    var isPublisher: Bool { session != nil && session?.publisher == uid }
+    var isSharing: Bool { session != nil && !(grants.isEmpty && invited.isEmpty) }
+    /// What the start/stop button shows: the tap's intent while on its way, else the server's state.
+    var sharingShown: Bool { pending.map { $0.action == .start } ?? isSharing }
+
+    /// "48 min left", "This drive", "Waiting for 2 to accept"; nil when not sharing.
+    var shareStatus: String? {
+        guard isSharing else { return nil }
+        let hour = (Array(grants.values) + Array(invited.values)).filter { $0.scope == .hour }
+        if let until = hour.map(\.expiresAt).max() { return "\(Format.duration(until - now + 59_999)) left" }
+        if !grants.isEmpty { return ShareScope.drive.title }
+        return "Waiting for \(invited.count) to accept"
+    }
+    var hasHourShare: Bool { (Array(grants.values) + Array(invited.values)).contains { $0.scope == .hour } }
+
+    func person(_ acct: String, _ p: Profile) -> Person {
+        Person(acct: acct, handle: p.handle, driverFirst: p.driverFirst, followers: p.followers,
+               following: following.contains(acct), followsYou: followers.contains(acct))
+    }
+
+    func distance(to s: SharedPosition) -> CLLocationDistance? {
+        localFix.map { $0.distance(from: CLLocation(latitude: s.lat, longitude: s.lng)) }
+    }
+
+    /// "@sam · Sam".
+    func title(_ acct: String, first: String? = nil) -> String {
+        let p = profiles[acct]
+        return [p?.at, first ?? p?.driverFirst].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? "…"
+    }
+
+    // MARK: Who Share reaches
+
+    private(set) var excluded: Set<String> = []
+
+    /// Everyone one-tap Share reaches: every connection, minus anyone switched off in Settings.
+    var audience: [String] { connections.subtracting(excluded).subtracting(blocked).sorted() }
+
+    func setIncluded(_ acct: String, _ on: Bool) {
+        if on { excluded.remove(acct) } else { excluded.insert(acct) }
+        if let me = account.acct { defaults.set(Array(excluded), forKey: "excluded.\(me)") }
+    }
+
+    // MARK: Plumbing
+
+    let backend: Backend
+    private let defaults: UserDefaults
+    private var serverOffsetMs: Int64 = 0
+    private var started = false
+    private var rootSubs: [() -> Void] = []
+    private var accountSubs: [() -> Void] = []
+    private var profileSubs: [String: () -> Void] = [:]
+    private var activeDriver: String?
+    private var driversValue: [String: Any] = [:]
+    private var lastSent: CLLocation?
+    private var networkUp = true
+    private var databaseUp = false
+    private var graceOver = false
+    private let pathMonitor = NWPathMonitor()
+    private var ticker: Task<Void, Never>?
+
+    init(backend: Backend, defaults: UserDefaults = .standard) {
+        self.backend = backend
+        self.defaults = defaults
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        watchConnection()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                self?.tick()
+            }
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            let id = await self.signInWithRetry()
+            self.uid = id
+            self.rootSubs.append(self.listen("devices/\(id)/acct") { [weak self] v in
+                guard let self else { return }
+                if let acct = v as? String {
+                    if self.account.acct != acct { self.onAccount(acct) }
+                } else if self.account != .none {
+                    self.onAccount(nil)
+                }
+            })
+        }
+    }
+
+    /// Stops every listener (tests only; the app keeps one store for its whole life).
+    func shutdown() {
+        ticker?.cancel()
+        pathMonitor.cancel()
+        onAccount(nil)
+        rootSubs.forEach { $0() }
+        rootSubs = []
+    }
+
+    func serverNow() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) + serverOffsetMs }
+
+    private func tick() { now = serverNow() }
+
+    private func signInWithRetry() async -> String {
+        var wait = 2.0
+        while true {
+            do {
+                if let u = backend.auth.currentUser { return u.uid }
+                return try await backend.auth.signInAnonymously().user.uid
+            } catch {
+                log("Sign-in failed, retrying in \(Int(wait)) s: \(error.localizedDescription)")
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 2, 60)
+            }
+        }
+    }
+
+    private func onAccount(_ acct: String?) {
+        accountSubs.forEach { $0() }
+        accountSubs = []
+        profileSubs.values.forEach { $0() }
+        profileSubs = [:]
+        profile = nil; security = nil; myName = MyName(); driversValue = [:]; activeDriver = nil
+        following = []; followers = []; blocked = []; profiles = [:]
+        session = nil; grantsRaw = [:]; invitedRaw = [:]; sharedRaw = [:]; invitesRaw = [:]
+        pending = nil; lastSent = nil
+        guard let acct else { account = .none; return }
+        account = .ready(acct: acct)
+        excluded = Set(defaults.stringArray(forKey: "excluded.\(acct)") ?? [])
+
+        accountSubs = [
+            listen("profiles/\(acct)") { [weak self] in self?.profile = Profile($0) },
+            listen("accounts/\(acct)") { [weak self] v in
+                guard let self else { return }
+                let d = v as? [String: Any]
+                self.security = d.map { Security(secured: $0["securedAt"] != nil, secureBy: ($0["secureBy"] as? NSNumber)?.int64Value) }
+                self.activeDriver = d?["activeDriver"] as? String
+                self.refreshMyName()
+            },
+            listen("drivers/\(acct)") { [weak self] v in
+                self?.driversValue = v as? [String: Any] ?? [:]
+                self?.refreshMyName()
+            },
+            listen("follows/\(acct)") { [weak self] in self?.following = Self.keys($0); self?.watchProfiles() },
+            listen("followers/\(acct)") { [weak self] in self?.followers = Self.keys($0); self?.watchProfiles() },
+            listen("blocks/\(acct)") { [weak self] in self?.blocked = Self.keys($0); self?.watchProfiles() },
+            listen("grants/\(acct)") { [weak self] v in
+                guard let self else { return }
+                self.tick()
+                self.grantsRaw = Self.grants(v, state: "active")
+                self.invitedRaw = Self.grants(v, state: "invited")
+                self.watchProfiles()
+            },
+            listen("incoming/\(acct)") { [weak self] v in
+                guard let self else { return }
+                self.tick()
+                self.invitesRaw = (v as? [String: Any] ?? [:]).reduce(into: [:]) { out, e in
+                    guard let d = e.value as? [String: Any], d["state"] as? String == "invited" else { return }
+                    out[e.key] = Invite(owner: e.key, scope: ShareScope(rawValue: d["scope"] as? String ?? "") ?? .drive,
+                                        since: d.int64("since"), expiresAt: d.int64("expiresAt"))
+                }
+                self.watchProfiles()
+            },
+            listen("sessions/\(acct)") { [weak self] v in
+                guard let self else { return }
+                let before = self.session
+                self.session = (v as? [String: Any]).map {
+                    ShareSession(id: $0["id"] as? String ?? "", publisher: $0["publisher"] as? String ?? "", startedAt: $0.int64("startedAt"))
+                }
+                guard self.session?.id != before?.id else { return }
+                self.lastSent = nil
+                // A share just started from this phone: send where it is now rather than waiting.
+                if self.isPublisher, let fix = self.localFix { self.publish(fix) }
+            },
+            listen("shareResults/\(acct)") { [weak self] in self?.onShareResult($0) },
+            listen("feeds/\(acct)") { [weak self] v in
+                guard let self else { return }
+                self.tick()
+                self.sharedRaw = (v as? [String: Any] ?? [:]).reduce(into: [:]) { $0[$1.key] = SharedPosition(owner: $1.key, $1.value) }
+                self.watchProfiles()
+            },
+        ]
+    }
+
+    private func refreshMyName() {
+        let d = activeDriver.flatMap { driversValue[$0] as? [String: Any] }
+        myName = MyName(first: d?["first"] as? String, last: d?["last"] as? String)
+    }
+
+    private func watchProfiles() {
+        var wanted = following.union(followers).union(blocked)
+        wanted.formUnion(sharedRaw.keys); wanted.formUnion(grantsRaw.keys)
+        wanted.formUnion(invitedRaw.keys); wanted.formUnion(invitesRaw.keys)
+        for gone in Set(profileSubs.keys).subtracting(wanted) {
+            profileSubs.removeValue(forKey: gone)?()
+            profiles[gone] = nil
+        }
+        for acct in wanted where profileSubs[acct] == nil {
+            profileSubs[acct] = {} // a cached value can answer before listen() returns
+            profileSubs[acct] = listen("profiles/\(acct)") { [weak self] in self?.profiles[acct] = Profile($0) }
+        }
+    }
+
+    private static func keys(_ v: Any?) -> Set<String> { Set((v as? [String: Any] ?? [:]).keys) }
+
+    private static func grants(_ v: Any?, state: String) -> [String: Grant] {
+        (v as? [String: Any] ?? [:]).reduce(into: [:]) { out, e in
+            guard let d = e.value as? [String: Any], d["state"] as? String == state else { return }
+            out[e.key] = Grant(viewer: e.key, scope: ShareScope(rawValue: d["scope"] as? String ?? "") ?? .drive, expiresAt: d.int64("expiresAt"))
+        }
+    }
+
+    private func listen(_ path: String, _ onValue: @escaping @MainActor (Any?) -> Void) -> () -> Void {
+        let ref = backend.db.reference(withPath: path)
+        // Firebase calls back on the main queue.
+        let handle = ref.observe(.value, with: { snap in
+            MainActor.assumeIsolated { onValue(snap.value is NSNull ? nil : snap.value) }
+        }, withCancel: { error in
+            log("Listening to \(path.split(separator: "/").first ?? "") ended: \(error.localizedDescription)")
+            MainActor.assumeIsolated { onValue(nil) } // access ended: treat it as empty
+        })
+        return { ref.removeObserver(withHandle: handle) }
+    }
+
+    // MARK: Connection
+
+    private func watchConnection() {
+        rootSubs.append(listen(".info/serverTimeOffset") { [weak self] v in
+            self?.serverOffsetMs = (v as? NSNumber)?.int64Value ?? 0
+            self?.tick()
+        })
+        rootSubs.append(listen(".info/connected") { [weak self] v in
+            self?.databaseUp = (v as? NSNumber)?.boolValue ?? false
+            self?.updateConnection()
+        })
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            Task { @MainActor in self?.networkUp = up; self?.updateConnection() }
+        }
+        pathMonitor.start(queue: .global(qos: .utility))
+        // Firebase takes a moment to connect at launch: don't flash a warning for that.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            self?.graceOver = true
+            self?.updateConnection()
+        }
+    }
+
+    private func updateConnection() {
+        let c: Connection = databaseUp || (!graceOver && networkUp) ? .online : networkUp ? .serverUnreachable : .noNetwork
+        if c != connection { connection = c }
+    }
+
+    /// Reconnects now instead of waiting for Firebase's back-off ("Refresh").
+    func refresh() {
+        tick()
+        if !databaseUp {
+            backend.db.goOffline()
+            backend.db.goOnline()
+        }
+    }
+
+    // MARK: Identity
+
+    func checkHandle(_ handle: String) async throws -> HandleCheck {
+        let r = try await backend.call("checkHandle", ["handle": handle])
+        return HandleCheck(available: r["available"] as? Bool ?? false, handle: r["handle"] as? String, reason: r["reason"] as? String)
+    }
+
+    func createAccount(handle: String, first: String, last: String) async throws {
+        _ = try await backend.call("createAccount", ["handle": handle, "firstName": first, "lastName": last, "kind": "iphone"])
+    }
+
+    func setName(first: String, last: String) async throws {
+        _ = try await backend.call("setName", ["firstName": first, "lastName": last])
+    }
+
+    func setColor(_ hex: String) async throws {
+        let before = profile
+        profile?.color = hex
+        do { _ = try await backend.call("setColor", ["color": hex]) } catch { profile = before; throw error }
+    }
+
+    // MARK: People
+
+    func searchIndex(_ token: String) async throws -> [IndexHit] {
+        guard !token.isEmpty else { return [] }
+        let snap = try await backend.db.reference(withPath: "search").queryOrderedByKey()
+            .queryStarting(atValue: token).queryEnding(atValue: token + "\u{f8ff}")
+            .queryLimited(toFirst: UInt(PeopleSearch.page)).getData()
+        return (snap.value as? [String: Any] ?? [:]).compactMap { key, value in
+            guard let d = value as? [String: Any], let a = d["a"] as? String, let h = d["h"] as? String else { return nil }
+            let token = key.lastIndex(of: "~").map { String(key[..<$0]) } ?? key
+            return IndexHit(token: token, acct: a, handle: h, driverFirst: d["f"] as? String, followers: d.int("n"))
+        }
+    }
+
+    /// Shows straight away and is undone if the server refuses; the live listener then confirms it.
+    func setFollowing(_ acct: String, _ on: Bool) async throws {
+        if on { following.insert(acct) } else { following.remove(acct) }
+        watchProfiles()
+        do { _ = try await backend.call(on ? "follow" : "unfollow", ["acct": acct]) } catch {
+            if on { following.remove(acct) } else { following.insert(acct) }
+            watchProfiles()
+            throw error
+        }
+    }
+
+    func removeFollower(_ acct: String) async throws { _ = try await backend.call("removeFollower", ["acct": acct]) }
+    func block(_ acct: String) async throws { _ = try await backend.call("block", ["acct": acct]) }
+    func unblock(_ acct: String) async throws { _ = try await backend.call("unblock", ["acct": acct]) }
+    func report(_ acct: String, reason: String) async throws { _ = try await backend.call("report", ["acct": acct, "reason": reason]) }
+
+    // MARK: Sharing
+
+    /// Share with chosen people. Someone who isn't a connection gets an invite and sees nothing
+    /// until they accept.
+    @discardableResult
+    func startShare(_ recipients: [String], scope: ShareScope) async throws -> ShareAnswer {
+        let r = try await backend.call("startShare", ["recipients": recipients, "scope": scope.rawValue])
+        let results = (r["results"] as? [String: String] ?? [:]).values
+        return ShareAnswer(action: .start, active: results.filter { $0 == "active" }.count,
+                           invited: results.filter { $0 == "invited" }.count, limited: results.contains("rate-limited"))
+    }
+
+    /// Stop sharing with one person, or with everyone.
+    func stopShare(_ viewer: String? = nil) async throws {
+        _ = try await backend.call("stopShare", viewer.map { ["viewer": $0] } ?? [:])
+    }
+
+    func extendShare() async throws { _ = try await backend.call("extendShare", ["minutes": 60]) }
+    func acceptInvite(_ owner: String) async throws { _ = try await backend.call("acceptInvite", ["owner": owner]) }
+    func declineInvite(_ owner: String) async throws { _ = try await backend.call("declineInvite", ["owner": owner]) }
+
+    /// Share this drive with the usual audience. Written straight to the database over the open
+    /// connection, so it's instant and queued while offline. False when there's no one to share with.
+    @discardableResult
+    func requestShare() -> Bool {
+        let who = audience
+        guard !who.isEmpty else { say("No one to share with yet", error: true); return false }
+        request(.start, Array(who.prefix(50)))
+        return true
+    }
+
+    func requestStop() { request(.stop, []) }
+
+    private func request(_ action: PendingShare.Action, _ recipients: [String]) {
+        guard let acct = account.acct, let uid else { return }
+        let ref = backend.db.reference(withPath: "shareRequests/\(acct)")
+        guard let id = ref.childByAutoId().key else { return }
+        pending = PendingShare(id: id, action: action)
+        if action == .stop { lastSent = nil }
+        var body: [String: Any] = ["id": id, "uid": uid, "action": action.rawValue, "ts": serverNow()]
+        if !recipients.isEmpty {
+            body["recipients"] = Dictionary(uniqueKeysWithValues: recipients.enumerated().map { ("\($0.offset)", $0.element) })
+        }
+        ref.setValue(body) { [weak self] error, _ in
+            guard let error else { return }
+            log("Share request refused: \(error.localizedDescription)")
+            MainActor.assumeIsolated { self?.finish(id, ShareAnswer(action: action, error: "failed")) }
+        }
+        // Online and no answer within 20 s: give the button back so it can be tried again.
+        Task { [weak self] in
+            repeat { try? await Task.sleep(for: .seconds(20)) } while self?.pending?.id == id && self?.online == false
+            self?.finish(id, ShareAnswer(action: action, error: "timeout"))
+        }
+    }
+
+    private func onShareResult(_ value: Any?) {
+        guard let d = value as? [String: Any], let id = d["id"] as? String, let p = pending, p.id == id else { return }
+        // Numeric keys come back as an array, account keys as a dictionary.
+        let results = (d["results"] as? [String: Any] ?? [:]).values.compactMap { $0 as? String }
+        finish(id, ShareAnswer(action: p.action, active: results.filter { $0 == "active" }.count,
+                               invited: results.filter { $0 == "invited" }.count,
+                               limited: results.contains("rate-limited"), error: d["error"] as? String))
+    }
+
+    private func finish(_ id: String, _ answer: ShareAnswer) {
+        guard pending?.id == id else { return }
+        pending = nil
+        say(Reason.answer(answer), error: !answer.succeeded)
+    }
+
+    // MARK: Position
+
+    nonisolated static let minInterval: TimeInterval = 2
+    nonisolated static let minDistance: CLLocationDistance = 10
+    nonisolated static let heartbeat: TimeInterval = 60
+
+    /// A new fix from Core Location. Leaves the phone only while sharing and publishing.
+    func report(fix: CLLocation) {
+        guard fix.horizontalAccuracy >= 0 else { return }
+        localFix = fix
+        guard isPublisher, pending?.action != .stop else { lastSent = nil; return }
+        if Self.shouldSend(fix, after: lastSent) { publish(fix) }
+    }
+
+    /// Real time while driving, quiet while parked. The heartbeat keeps the server from ending a
+    /// parked drive as silent (10 minutes).
+    nonisolated static func shouldSend(_ fix: CLLocation, after prev: CLLocation?) -> Bool {
+        guard let prev else { return true }
+        let elapsed = fix.timestamp.timeIntervalSince(prev.timestamp)
+        if elapsed >= heartbeat { return true }
+        if fix.horizontalAccuracy > prev.horizontalAccuracy * 3 { return false } // much worse fix: wait
+        return elapsed >= minInterval && fix.distance(from: prev) >= minDistance
+    }
+
+    private func publish(_ fix: CLLocation) {
+        guard let acct = account.acct, let session, isPublisher else { return }
+        lastSent = fix
+        // On the server's clock, so a phone whose own clock is wrong still shows as live.
+        let ts = min(Int64(fix.timestamp.timeIntervalSince1970 * 1000) + serverOffsetMs, serverNow())
+        backend.db.reference(withPath: "publish/\(acct)").setValue([
+            "lat": fix.coordinate.latitude, "lng": fix.coordinate.longitude,
+            "acc": max(0, fix.horizontalAccuracy), "ts": ts, "sessionId": session.id,
+        ]) { error, _ in
+            if let error { log("Position not accepted: \(error.localizedDescription)") }
+        }
+    }
+}
+
+extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+func log(_ message: String) {
+    #if DEBUG
+    print("[Convoy] \(message)")
+    #endif
+}

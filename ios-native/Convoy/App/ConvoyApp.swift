@@ -1,0 +1,62 @@
+import FirebaseAuth
+import FirebaseCore
+import SwiftUI
+import UIKit
+
+/// The one store and location service behind every screen. Started with the process rather than a
+/// window, because CarPlay can launch Convoy with no iPhone window at all.
+@MainActor
+final class AppServices {
+    static let shared = AppServices()
+
+    let store: ConvoyStore
+    let location: LocationService
+    let securer: PhoneSecurer
+
+    private init() {
+        store = ConvoyStore(backend: Backend(config: .current))
+        location = LocationService(store: store)
+        securer = PhoneSecurer(store: store)
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Unit tests load the app as their host; they open their own connections.
+    static let isTestHost = NSClassFromString("XCTestCase") != nil
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if !Self.isTestHost { AppServices.shared.store.start() }
+        return true
+    }
+
+    /// Phone sign-in refuses to start unless this reaches Firebase Auth: it checks first with a
+    /// notification of its own. Convoy has no push notifications.
+    func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
+                     fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        for app in (FirebaseApp.allApps ?? [:]).values where Auth.auth(app: app).canHandleNotification(info) { break }
+        done(.noData)
+    }
+}
+
+@main
+struct ConvoyApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            if AppDelegate.isTestHost {
+                Color.clear
+            } else {
+                RootView()
+                    .environment(AppServices.shared.store)
+                    .environment(AppServices.shared.location)
+                    .onOpenURL { _ = AppServices.shared.securer.canHandle($0) }
+                    .onChange(of: phase, initial: true) { _, p in
+                        AppServices.shared.location.screen("iphone", visible: p == .active)
+                        if p == .active { AppServices.shared.store.refresh() }
+                    }
+            }
+        }
+    }
+}

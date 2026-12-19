@@ -1,0 +1,219 @@
+import CoreLocation
+import FirebaseDatabase
+import XCTest
+@testable import Convoy
+
+/// The app's own store against the repo's real rules and functions on the local emulators:
+/// several simulated phones in one process. Skipped unless run with the "Convoy Local" scheme
+/// while tools/emulators.sh is running. Never touches a real Firebase project.
+@MainActor
+final class SharingEmulatorTests: XCTestCase {
+    private var stores: [ConvoyStore] = []
+    private let config = BackendConfig(emulatorHost: ProcessInfo.processInfo.environment["CONVOY_EMULATOR"])
+
+    override func setUp() async throws {
+        try XCTSkipIf(config.emulatorHost == nil, "needs the local emulators")
+    }
+
+    override func tearDown() async throws {
+        for s in stores { try? await s.stopShare(); s.shutdown() }
+        stores = []
+    }
+
+    // MARK: Helpers
+
+    private func phone(_ first: String) async throws -> ConvoyStore {
+        let id = UUID().uuidString.prefix(8).lowercased()
+        let backend = Backend(config: config, name: "test-\(id)")
+        try? backend.auth.signOut()
+        let s = ConvoyStore(backend: backend, defaults: UserDefaults(suiteName: "test-\(id)")!)
+        stores.append(s)
+        s.start()
+        try await wait("signed in") { s.account == .none }
+        let handle = "t\(first.lowercased())_\(id)"
+        let check = try await s.checkHandle(handle)
+        XCTAssertTrue(check.available)
+        try await s.createAccount(handle: handle, first: first, last: "Private")
+        try await wait("account") { s.profile?.handle == handle && s.myName.last == "Private" }
+        return s
+    }
+
+    private func connect(_ a: ConvoyStore, _ b: ConvoyStore) async throws {
+        try await a.setFollowing(b.account.acct!, true)
+        try await b.setFollowing(a.account.acct!, true)
+        try await wait("connected") { a.connections.contains(b.account.acct!) && b.connections.contains(a.account.acct!) }
+    }
+
+    private func wait(_ what: String, _ seconds: Double = 20, _ ok: @MainActor () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !ok() {
+            if Date() > end { XCTFail("timed out: \(what)"); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private func fix(_ lat: Double, _ lng: Double) -> CLLocation {
+        CLLocation(coordinate: .init(latitude: lat, longitude: lng), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date())
+    }
+
+    /// The emulator's admin access, for moving time along.
+    private func admin(_ updates: [String: Any]) async throws {
+        var r = URLRequest(url: URL(string: "http://\(config.emulatorHost!):\(BackendConfig.databasePort)/.json?ns=demo-convoy")!)
+        r.httpMethod = "PATCH"
+        r.setValue("Bearer owner", forHTTPHeaderField: "Authorization")
+        r.httpBody = try JSONSerialization.data(withJSONObject: updates)
+        let (_, response) = try await URLSession.shared.data(for: r)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    // MARK: Tests
+
+    func testShareMoveAndStop() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await connect(al, bea)
+
+        al.report(fix: fix(42.33, -83.05)) // known before sharing starts, and kept on the phone
+        XCTAssertTrue(bea.shared.isEmpty)
+        XCTAssertTrue(al.requestShare())
+        XCTAssertTrue(al.sharingShown, "the button flips on the tap")
+        try await wait("Bea sees Al") { bea.shared.first?.lat == 42.33 }
+        XCTAssertEqual(al.grants[b]?.scope, .drive)
+        try await wait("answer") { al.pending == nil }
+        XCTAssertEqual(al.notice?.text, "Sharing with 1")
+
+        // Simulated movement, as CarPlay would show it.
+        bea.report(fix: fix(42.33, -83.05))
+        try await Task.sleep(for: .seconds(2.1))
+        al.report(fix: fix(42.36, -83.05))
+        try await wait("the move arrives") { bea.shared.first?.lat == 42.36 }
+        let row = try XCTUnwrap(CarPlayModel.build(bea, locationAllowed: true).people.first)
+        XCTAssertEqual(row.acct, a)
+        XCTAssertEqual(row.title, "Al")
+        XCTAssertEqual(row.freshness, "Live")
+        XCTAssertEqual(row.meters ?? 0, 3332, accuracy: 15)
+        XCTAssertTrue(row.onMap)
+
+        al.requestStop()
+        XCTAssertFalse(al.sharingShown)
+        try await wait("Bea stops seeing Al") { bea.shared.isEmpty && al.session == nil }
+        al.report(fix: fix(42.40, -83.05))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(bea.shared.isEmpty, "nothing leaves the phone after Stop")
+    }
+
+    func testRevokeOnePersonOnly() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
+        try await connect(al, bea); try await connect(al, cy)
+        al.report(fix: fix(42.1, -83))
+        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!], scope: .hour)
+        XCTAssertEqual(answer.active, 2)
+        try await wait("both see Al") { !bea.shared.isEmpty && !cy.shared.isEmpty }
+        try await al.stopShare(bea.account.acct!)
+        try await wait("Bea doesn't") { bea.shared.isEmpty }
+        XCTAssertEqual(Set(al.grants.keys), [cy.account.acct!])
+        XCTAssertFalse(cy.shared.isEmpty)
+    }
+
+    func testInviteNeedsAcceptingAndCanBeDeclined() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
+        al.report(fix: fix(42.2, -83))
+        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!], scope: .hour)
+        XCTAssertEqual(answer.invited, 2, "not connections: they're asked first")
+        try await wait("invites arrive") { bea.invites.count == 1 && cy.invites.count == 1 }
+        XCTAssertTrue(bea.shared.isEmpty)
+        try await wait("CarPlay lists it once Al's @name is known") { CarPlayModel.build(bea, locationAllowed: true).invites.count == 1 }
+        try await bea.acceptInvite(al.account.acct!)
+        try await wait("Bea sees Al") { bea.shared.count == 1 && bea.invites.isEmpty }
+        try await cy.declineInvite(al.account.acct!)
+        try await wait("Cy's invite is gone") { cy.invites.isEmpty && al.invited.isEmpty }
+        XCTAssertTrue(cy.shared.isEmpty)
+    }
+
+    func testOneHourRunsOut() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await connect(al, bea)
+        al.report(fix: fix(42.3, -83))
+        try await al.startShare([b], scope: .hour)
+        try await wait("Bea sees Al") { !bea.shared.isEmpty }
+        let left = try XCTUnwrap(al.grants[b]).expiresAt - al.serverNow()
+        XCTAssertEqual(Double(left), 3_600_000, accuracy: 30_000)
+        try await al.extendShare()
+        try await wait("an hour added") { (al.grants[b]?.expiresAt ?? 0) - al.serverNow() > 7_000_000 }
+
+        // The hour ends (moved along by the emulator's admin access).
+        let past = al.serverNow() - 1000
+        try await admin(["grants/\(a)/\(b)/expiresAt": past, "incoming/\(b)/\(a)/expiresAt": past, "feeds/\(b)/\(a)/expiresAt": past])
+        try await wait("both phones see it ended, before the server cleans up") { bea.shared.isEmpty && !al.isSharing }
+        try await Task.sleep(for: .seconds(2.1))
+        al.report(fix: fix(42.31, -83))
+        try await wait("the server ends the session on the next position") { al.session == nil }
+        XCTAssertTrue(bea.shared.isEmpty)
+    }
+
+    func testOfflineAndBack() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        try await connect(al, bea)
+        al.report(fix: fix(42.5, -83))
+
+        al.backend.db.goOffline() // a tap in a dead zone waits for the connection
+        XCTAssertTrue(al.requestShare())
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(al.pending?.action, .start)
+        XCTAssertTrue(bea.shared.isEmpty)
+        al.backend.db.goOnline()
+        try await wait("starts once back") { bea.shared.first?.lat == 42.5 }
+
+        bea.backend.db.goOffline() // the viewer drops off and catches up
+        try await Task.sleep(for: .seconds(2.1))
+        al.report(fix: fix(42.6, -83))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(bea.shared.first?.lat, 42.5)
+        bea.refresh()
+        try await wait("catches up") { bea.shared.first?.lat == 42.6 }
+    }
+
+    func testOthersCantReadAPosition() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), eve = try await phone("Eve")
+        try await connect(al, bea)
+        al.report(fix: fix(42.7, -83))
+        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await wait("Bea sees Al") { !bea.shared.isEmpty }
+        for path in ["publish/\(al.account.acct!)", "feeds/\(bea.account.acct!)", "drivers/\(al.account.acct!)"] {
+            do {
+                _ = try await eve.backend.db.reference(withPath: path).getData()
+                XCTFail("Eve read \(path)")
+            } catch {}
+        }
+        XCTAssertTrue(eve.shared.isEmpty)
+    }
+
+    func testSearchBlockAndSecure() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let search = PeopleSearch(store: al)
+        let handle = bea.profile!.handle
+        try await Task.sleep(for: .seconds(2)) // the index follows the profile
+        search.query = "@" + String(handle.prefix(9))
+        try await wait("found") { search.results.contains { $0.acct == bea.account.acct! } }
+
+        try await connect(al, bea)
+        al.report(fix: fix(42.8, -83))
+        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await wait("Bea sees Al") { !bea.shared.isEmpty }
+        try await bea.block(al.account.acct!)
+        try await wait("blocking ends it") { bea.shared.isEmpty && al.session == nil && al.connections.isEmpty }
+
+        XCTAssertEqual(al.security?.secured, false)
+        let securer = PhoneSecurer(store: al)
+        let number = "+1555\(Int.random(in: 1_000_000...9_999_999))"
+        try await securer.sendCode(to: number)
+        let url = URL(string: "http://\(config.emulatorHost!):\(BackendConfig.authPort)/emulator/v1/projects/demo-convoy/verificationCodes")!
+        let body = try JSONSerialization.jsonObject(with: try await URLSession.shared.data(from: url).0) as? [String: Any]
+        let codes = body?["verificationCodes"] as? [[String: Any]] ?? []
+        let sms = try XCTUnwrap(codes.last { $0["phoneNumber"] as? String == number }?["code"] as? String)
+        try await securer.confirm(sms: sms)
+        try await wait("secured") { al.security?.secured == true }
+        XCTAssertNotNil(al.account.acct, "still signed in as this phone")
+    }
+}

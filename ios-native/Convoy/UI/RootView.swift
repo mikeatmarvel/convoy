@@ -1,0 +1,73 @@
+import SwiftUI
+
+struct RootView: View {
+    @Environment(ConvoyStore.self) private var store
+
+    var body: some View {
+        Group {
+            switch store.account {
+            case .loading:
+                VStack(spacing: 16) {
+                    Text("Convoy").text(.display).foregroundStyle(Color.ink)
+                    ProgressView()
+                    if !store.online {
+                        Text("Can't reach Convoy. It keeps trying.").text(.body).foregroundStyle(Color.inkMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.surface)
+            case .none:
+                OnboardingView()
+            case .ready:
+                HomeView()
+            }
+        }
+        .tint(.brand)
+        .overlay(alignment: .top) { NoticeBanner() }
+    }
+}
+
+/// A short message that leaves by itself: "Sharing with 3", "Invite sent…".
+private struct NoticeBanner: View {
+    @Environment(ConvoyStore.self) private var store
+
+    var body: some View {
+        ZStack {
+            if let n = store.notice {
+                Label(n.text, systemImage: n.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .text(.label)
+                    .foregroundStyle(n.isError ? Color.danger : Color.ink)
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .floating(Capsule())
+                    .padding(.top, 8).padding(.horizontal, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(n.id)
+                    .task(id: n.id) {
+                        UIAccessibility.post(notification: .announcement, argument: n.text)
+                        try? await Task.sleep(for: .seconds(3.5))
+                        if store.notice?.id == n.id { store.notice = nil }
+                    }
+            }
+        }
+        .animation(.snappy, value: store.notice)
+    }
+}
+
+extension ConvoyStore {
+    /// Runs a call from a button: says what went wrong, in plain words.
+    func perform(_ success: String? = nil, _ work: @escaping (ConvoyStore) async throws -> Void) {
+        Task {
+            do {
+                try await work(self)
+                if let success { say(success) }
+            } catch {
+                switch (error as? CallFailed)?.reason {
+                case "invite-gone": say("This invite has ended.", error: true)
+                case "rate-limited": say("Too many tries. Wait a bit and try again.", error: true)
+                case "unavailable": say("That person isn't available.", error: true)
+                default: say(online ? "Something went wrong. Try again." : "No internet. Try again when you're connected.", error: true)
+                }
+            }
+        }
+    }
+}
