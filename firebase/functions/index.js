@@ -15,10 +15,12 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onValueWritten } = require("firebase-functions/v2/database");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
+const { ServerValue } = require("firebase-admin/database");
 
 admin.initializeApp();
 const db = admin.database();
-const TS = admin.database.ServerValue.TIMESTAMP;
+// The modular import: the emulator wraps admin.database, which hides ServerValue on firebase-admin 13.
+const TS = ServerValue.TIMESTAMP;
 
 const CODE_TTL_MS = 10 * 60 * 1000;   // a car's pairing QR / code
 const INVITE_TTL_MS = 60 * 60 * 1000;  // a convoy invite code
