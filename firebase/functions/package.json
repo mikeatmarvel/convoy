@@ -11,7 +11,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:emulator": "cd .. && npx -y firebase-tools@latest emulators:exec --only database --project demo-convoy \"cd functions && node --test test/*.test.js\""
+    "test:emulator": "cd .. && npx -y firebase-tools@latest emulators:exec --only database --project demo-convoy \"cd functions && node --test test/*.test.js\"",
+    "test:e2e": "cd .. && npx -y firebase-tools@14 emulators:exec --only auth,database,functions --project demo-convoy \"cd functions && node --test e2e/*.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

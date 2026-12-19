@@ -48,6 +48,8 @@ val convoyVersionCode = (findProperty("convoy.versionCode") as String?)?.toInt()
 val convoyVersionName = (findProperty("convoy.versionName") as String?) ?: "1.0.0"
 
 android {
+    // Unit tests run on the JVM; Android calls they touch (Log, …) return defaults instead of failing.
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.marvelapps.convoy"
     compileSdk = 35
 
@@ -119,4 +121,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)
     implementation(libs.zxing.core)
+
+    // JVM unit tests for logic that needs no device: ./gradlew :automotive:testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
 }
