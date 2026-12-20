@@ -25,7 +25,7 @@ struct SettingsView: View {
                         Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                     }
                 } footer: { Text("Your location leaves this iPhone only while you're sharing.") }
-                Section { Link("Privacy", destination: URL(string: "https://convoy-c1dbd.web.app/privacy.html")!) }
+                Section { Link("Privacy", destination: URL(string: "https://marvelapps.com/convoy/privacy/")!) }
                 Section { NavigationLink("Delete \(name)") { DeleteView() } }
             }
         }

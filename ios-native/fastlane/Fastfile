@@ -108,7 +108,7 @@ platform :ios do
   end
 
   # The web app answers every address, so look for words only the right page has.
-  PAGES = { "support_url" => "support@marvelapps.com", "privacy_url" => "privacy policy", "marketing_url" => "Marvel Apps" }
+  PAGES = { "support_url" => "support@marvelapps.com", "privacy_url" => "Convoy Privacy Policy", "marketing_url" => "Marvel Apps" }
 
   def right_page?(name)
     require "net/http"
