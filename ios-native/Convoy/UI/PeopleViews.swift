@@ -129,10 +129,10 @@ struct PersonDetail: View {
         return Section {
             if store.grants[acct] != nil {
                 Text("Sees you").text(.body)
-                Button("Stop sharing with \(name)", role: .destructive) { store.perform("\(name) no longer sees you") { try await $0.stopShare(acct) } }
+                Button("Stop sharing with \(name)", role: .destructive) { store.remember(acct, false); store.perform("\(name) no longer sees you") { try await $0.stopShare(acct) } }
             } else if store.invited[acct] != nil {
                 Text("Waiting for \(name) to say yes").text(.body)
-                Button("Take back", role: .destructive) { store.perform { try await $0.stopShare(acct) } }
+                Button("Take back", role: .destructive) { store.remember(acct, false); store.perform { try await $0.stopShare(acct) } }
             } else {
                 Text("Doesn't see you").text(.body)
                 Button("Share with \(name)", action: share).accessibilityIdentifier("share-with")
@@ -146,6 +146,7 @@ struct PersonDetail: View {
 
     private func share() {
         guard location.allowed else { asking = true; return }
+        store.remember(acct, true)
         store.perform { s in s.say(try await s.startShare([acct])) }
     }
 }

@@ -146,6 +146,22 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(cy.shared.isEmpty)
     }
 
+    func testOneTapShareNeverIncludesSomeoneNew() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
+        let (b, c) = (bea.account.acct!, cy.account.acct!)
+        try await connect(al, bea)
+        XCTAssertFalse(al.canShareAgain, "the first time asks who")
+        al.remember(b, true)
+        XCTAssertTrue(al.canShareAgain)
+        try await connect(al, cy)
+        XCTAssertFalse(al.canShareAgain, "Cy was never picked")
+        al.remember(c, false)
+        XCTAssertTrue(al.canShareAgain)
+        al.requestShare()
+        try await wait("Bea only") { al.grants[b] != nil && al.pending == nil }
+        XCTAssertNil(al.grants[c])
+    }
+
     func testSharingStaysOnUntilStopped() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea")
         let (a, b) = (al.account.acct!, bea.account.acct!)

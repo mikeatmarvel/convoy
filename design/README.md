@@ -46,8 +46,9 @@ Sharing is chosen person by person and stays on until you turn it off. No "this 
 
 | Where | Not sharing | Sharing |
 | --- | --- | --- |
-| Home card | Not sharing · Nobody can see you. | Sharing with Sarah and Dad · They see you on the map until you stop. |
-| Button | Share | Stop sharing |
+| Home, under your name | Not sharing | Sharing with Sarah, or Sharing with 2 |
+| Map button, iPhone and car | ▶ | ■, and on iPhone the number of people who see you |
+| Button with words | Share | Stop sharing |
 | Person row | Doesn't see you | Sees you |
 | Toast | Sarah can see you now | Sarah no longer sees you |
 | CarPlay | Not sharing | Sharing with 2 |

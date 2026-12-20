@@ -135,7 +135,7 @@ private struct AudienceView: View {
             if store.connections.isEmpty { Text("People you follow who follow you back show up here.").text(.body).foregroundStyle(Color.inkMuted) }
             ForEach(store.connections.sorted(), id: \.self) { acct in
                 if let p = store.profiles[acct] {
-                    Toggle(isOn: Binding(get: { !store.excluded.contains(acct) }, set: { store.setIncluded(acct, $0) })) { PersonLabel(acct: acct, profile: p) }.tint(.brand)
+                    Toggle(isOn: Binding(get: { !store.excluded.contains(acct) }, set: { store.remember(acct, $0) })) { PersonLabel(acct: acct, profile: p) }.tint(.brand)
                 }
             }
         }

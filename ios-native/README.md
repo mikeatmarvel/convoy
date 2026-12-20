@@ -107,6 +107,10 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
 - `Convoy/CarPlay`: `CarPlayModel` decides what the car shows, `CarPlayCoordinator` puts it on
   Apple's templates.
 
+**One-tap share.** ▶ on the map shares again with the people you picked last time and turns into ■.
+The first time, or when a new connection was never picked, it opens "Who can see you?" first, so
+nobody is included by surprise. The number beside ■ is how many people see you; tap it for the list.
+
 **Background sharing.** Onboarding asks for "While Using the App". A share you started continues with
 the phone locked, with the system's location indicator on. After the first share the app explains and
 asks for "Always", which lets iOS bring sharing back if it closed the app or the phone restarted.

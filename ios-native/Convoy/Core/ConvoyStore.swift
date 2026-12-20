@@ -116,6 +116,19 @@ final class ConvoyStore {
         if let me = account.acct { defaults.set(Array(excluded), forKey: "excluded.\(me)") }
     }
 
+    /// Everyone this phone has chosen to share with, kept so the one-tap button can share again
+    /// without ever including someone who wasn't picked.
+    private(set) var chosenBefore: Set<String> = []
+    var canShareAgain: Bool { !audience.isEmpty && chosenBefore.isSuperset(of: audience) }
+
+    /// The switches in "Who can see you?" are the choice from now on, here and in CarPlay.
+    func remember(_ acct: String, _ on: Bool) {
+        setIncluded(acct, on)
+        guard on, let me = account.acct else { return }
+        chosenBefore.insert(acct)
+        defaults.set(Array(chosenBefore), forKey: "chosen.\(me)")
+    }
+
     // MARK: Plumbing
 
     let backend: Backend
@@ -203,6 +216,7 @@ final class ConvoyStore {
         guard let acct else { account = .none; return }
         account = .ready(acct: acct)
         excluded = Set(defaults.stringArray(forKey: "excluded.\(acct)") ?? [])
+        chosenBefore = Set(defaults.stringArray(forKey: "chosen.\(acct)") ?? [])
 
         accountSubs = [
             listen("profiles/\(acct)") { [weak self] in self?.profile = Profile($0) },
@@ -357,7 +371,7 @@ final class ConvoyStore {
     func deleteAccount() async throws {
         let acct = account.acct
         _ = try await backend.call("deleteAccount")
-        if let acct { defaults.removeObject(forKey: "excluded.\(acct)") }
+        if let acct { ["excluded", "chosen"].forEach { defaults.removeObject(forKey: "\($0).\(acct)") } }
     }
 
     func setName(first: String, last: String) async throws {

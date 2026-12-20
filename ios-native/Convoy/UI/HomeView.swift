@@ -24,12 +24,12 @@ struct HomeView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // An invite's buttons should show without scrolling.
-            let most = geo.size.height * (tall ? 0.78 : typeSize.isAccessibilitySize ? 0.42 : store.invites.isEmpty ? 0.28 : 0.36)
+            // Folded, the panel is one line, plus anything that needs an answer.
+            let most = geo.size.height * (tall ? 0.78 : typeSize.isAccessibilitySize ? 0.42 : 0.36)
             let panel = min(most, PeoplePanel.handle + content + geo.safeAreaInsets.bottom)
             ZStack(alignment: .bottom) {
                 map(bottomInset: panel)
-                PeoplePanel(sheet: $sheet, tall: $tall, content: $content, bottom: geo.safeAreaInsets.bottom, share: share, shareBack: shareBack, focus: focus)
+                PeoplePanel(sheet: $sheet, tall: $tall, content: $content, bottom: geo.safeAreaInsets.bottom, shareBack: shareBack, focus: focus)
                     .frame(height: panel)
                 mapButtons.padding(.trailing, 12).padding(.bottom, panel + 12)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -86,11 +86,17 @@ struct HomeView: View {
         HStack(spacing: 10) {
             roundButton("gearshape.fill", "Settings") { sheet = .settings }
             Spacer(minLength: 0)
-            Text([store.profile?.at, store.profile?.driverFirst].compactMap { $0 }.joined(separator: " · "))
-                .text(.label).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.horizontal, 16).frame(height: 48)
+            Button(action: choose) {
+                VStack(spacing: 0) {
+                    Text([store.profile?.at, store.profile?.driverFirst].compactMap { $0 }.joined(separator: " · "))
+                        .text(.label).foregroundStyle(Color.ink)
+                    Text(status).text(.status).foregroundStyle(store.sharingShown ? Color.success : Color.inkMuted)
+                }
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .padding(.horizontal, 18).frame(height: 52)
                 .floating(Capsule())
-                .accessibilityIdentifier("me")
+            }
+            .buttonStyle(.plain).accessibilityHint("Shows who can see you").accessibilityIdentifier("me")
             Spacer(minLength: 0)
             roundButton("magnifyingglass", "Find people") { sheet = .find }
         }
@@ -98,10 +104,21 @@ struct HomeView: View {
     }
 
     private var mapButtons: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .trailing, spacing: 10) {
             if store.localFix != nil { roundButton("location.fill", "Show where I am") { focusMe() } }
             roundButton("arrow.up.left.and.arrow.down.right", "Show everyone") { fit() }
+            ShareControl(share: share, choose: choose)
         }
+    }
+
+    private var status: String {
+        switch store.pending?.action {
+        case .start: return store.online ? "Starting to share…" : "Will share when connected"
+        case .stop: return store.online ? "Stopping…" : "Will stop when connected"
+        case nil: break
+        }
+        guard store.isSharing else { return "Not sharing" }
+        return store.grants.isEmpty ? store.waitingText : "Sharing with \(store.grants.count == 1 ? store.names(store.grants.keys) : "\(store.grants.count)")"
     }
 
     private func roundButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
@@ -132,13 +149,16 @@ struct HomeView: View {
         withAnimation { camera = .rect(rect) }
     }
 
-    /// Share: ask for location first, in context, the moment sharing needs it.
+    /// One tap shares again with the same people. The first time, or when someone new would be
+    /// included, it asks who. Location comes first, the moment sharing needs it.
     private func share() {
-        withLocation { sheet = .share }
+        withLocation { if store.canShareAgain { store.requestShare() } else { sheet = .share } }
     }
 
+    private func choose() { if store.sharingShown { sheet = .share } else { withLocation { sheet = .share } } }
+
     private func shareBack(_ acct: String) {
-        withLocation { store.perform { s in s.say(try await s.startShare([acct])) } }
+        withLocation { store.remember(acct, true); store.perform { s in s.say(try await s.startShare([acct])) } }
     }
 
     private func withLocation(_ then: @escaping () -> Void) {
@@ -157,17 +177,52 @@ private struct MyPin: View {
     }
 }
 
-/// Who can see you and how to stop, then the people sharing with you.
+/// Share or stop in one tap, as in the car: the icon is what a tap does. While sharing, the number
+/// beside it is how many people see you, and opens the list of them.
+private struct ShareControl: View {
+    let share: () -> Void
+    let choose: () -> Void
+    @Environment(ConvoyStore.self) private var store
+
+    var body: some View {
+        let on = store.sharingShown
+        HStack(spacing: 0) {
+            if on, store.pending == nil {
+                Button(action: choose) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2.fill").font(.system(size: 15, weight: .semibold))
+                        Text("\(store.grants.count)").text(.title).monospacedDigit()
+                    }
+                    .foregroundStyle(Color.ink).padding(.leading, 18).padding(.trailing, 12).frame(minHeight: 64).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.grants.isEmpty ? store.waitingText : "\(store.names(store.grants.keys)) can see you")
+                .accessibilityIdentifier("sharing-with")
+            }
+            Button { if on { store.requestStop() } else { share() } } label: {
+                Image(systemName: on ? "stop.fill" : "play.fill").font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(on ? Color(light: "#FFFFFF", dark: "#121417") : Color.onBrand)
+                    .frame(width: 56, height: 56).background(on ? Color.danger : Color.brand, in: Circle())
+                    .opacity(store.pending == nil ? 1 : 0.6)
+                    .padding(4)
+            }
+            .buttonStyle(.plain).disabled(store.pending != nil)
+            .accessibilityLabel(on ? "Stop sharing" : "Share").accessibilityIdentifier(on ? "stop" : "share")
+        }
+        .floating(Capsule())
+        .animation(.snappy, value: on)
+    }
+}
+
+/// Anything that needs an answer, then the people sharing with you, folded to one line until opened.
 private struct PeoplePanel: View {
     @Binding var sheet: HomeView.Sheet?
     static let handle: CGFloat = 28
     @Binding var tall: Bool
     @Binding var content: CGFloat
     let bottom: CGFloat
-    let share: () -> Void
     let shareBack: (String) -> Void
     let focus: (SharedPosition) -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(ConvoyStore.self) private var store
     @Environment(LocationService.self) private var location
     /// Someone whose share was just accepted here, and who doesn't see you.
@@ -185,7 +240,7 @@ private struct PeoplePanel: View {
                 VStack(spacing: 12) {
                     if !store.online { offline }
                     if store.security?.secured == false { secureRow }
-                    sharingCard
+                    if location.refused || (!location.allowed && store.isPublisher) { locationOff }
                     ForEach(store.invites) { i in InviteCard(invite: i) { accepted = i.owner } }
                     if let accepted, store.grants[accepted] == nil, store.invited[accepted] == nil { shareBackCard(accepted) }
                     people
@@ -231,37 +286,11 @@ private struct PeoplePanel: View {
         .padding(14).background(bg, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private var sharingCard: some View {
-        let on = store.sharingShown || store.pending != nil
-        return VStack(alignment: .leading, spacing: 12) {
-            // Side by side to leave room for the map; stacked when names or large text don't fit.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { status(on).lineLimit(1); Spacer(minLength: 0); button(on) }
-                HStack(spacing: 12) { status(on).lineLimit(1); Spacer(minLength: 0); button(on, short: true) }
-                VStack(alignment: .leading, spacing: 12) { status(on); button(on) }
-            }
-            if location.refused || (!location.allowed && store.isPublisher) {
-                Text("Convoy can't use your location, so nobody sees where you are.").text(.status).foregroundStyle(Color.danger)
-            }
+    private var locationOff: some View {
+        Button { sheet = .location } label: {
+            banner("location.slash.fill", "Convoy can't use your location", "Nobody sees where you are.", .pausedBg, .danger)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    @ViewBuilder private func status(_ on: Bool) -> some View {
-        if on { sharingStatus } else {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Not sharing").text(.title).foregroundStyle(Color.ink)
-                Text("Nobody can see you.").text(.status).foregroundStyle(Color.inkMuted)
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    @ViewBuilder private func button(_ on: Bool, short: Bool = false) -> some View {
-        if on { stop(short) } else {
-            Button("Share", action: share).buttonStyle(PrimaryButton(compact: true)).accessibilityIdentifier("share")
-        }
+        .buttonStyle(.plain)
     }
 
     private func shareBackCard(_ acct: String) -> some View {
@@ -281,50 +310,29 @@ private struct PeoplePanel: View {
         Button("Find people") { sheet = .find }.buttonStyle(TonalButton()).accessibilityIdentifier("find-people")
     }
 
-    private var sharingStatus: some View {
-        Button { sheet = .share } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).text(.title).foregroundStyle(Color.ink)
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.inkMuted)
-                }
-                if store.pending == nil, typeSize < .accessibility3 { // at the largest sizes, Stop matters more
-                    Text(store.grants.isEmpty ? "Nobody can see you yet." : "They see you on the map until you stop.")
-                        .text(.status).foregroundStyle(Color.inkMuted)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).disabled(store.pending != nil).accessibilityIdentifier("sharing-with")
-    }
-
-    private func stop(_ short: Bool) -> some View {
-        Button(short ? "Stop" : "Stop sharing") { store.requestStop() }
-            .accessibilityLabel("Stop sharing")
-            .buttonStyle(PrimaryButton(danger: true, compact: true)).disabled(store.pending != nil).accessibilityIdentifier("stop")
-    }
-
-    private var title: String {
-        switch store.pending?.action {
-        case .start: return store.online ? "Starting to share…" : "Will share when connected"
-        case .stop: return store.online ? "Stopping…" : "Will stop when connected"
-        case nil: return store.grants.isEmpty ? store.waitingText : "Sharing with \(store.names(store.grants.keys))"
-        }
-    }
-
     private var people: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Sharing with you").text(.label).foregroundStyle(Color.inkMuted).padding(.top, 8).padding(.bottom, 4)
-                .accessibilityAddTraits(.isHeader)
             if store.shared.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { nobody.lineLimit(1); Spacer(minLength: 0); find }
                     VStack(alignment: .leading, spacing: 8) { nobody; find }
                 }
+            } else {
+                Button { tall.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Text("\(store.shared.count) sharing with you").text(.title).foregroundStyle(Color.ink)
+                        Spacer(minLength: 0)
+                        Image(systemName: tall ? "chevron.down" : "chevron.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.inkMuted)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityHint(tall ? "Folds the list" : "Opens the list").accessibilityIdentifier("people")
             }
-            ForEach(store.shared) { s in
-                SharerRow(position: s, open: { sheet = .person(s.owner) }, locate: { focus(s) })
-                if s.id != store.shared.last?.id { Divider().overlay(Color.hairline).padding(.leading, 60) }
+            if tall {
+                ForEach(store.shared) { s in
+                    SharerRow(position: s, open: { sheet = .person(s.owner) }, locate: { focus(s) })
+                    if s.id != store.shared.last?.id { Divider().overlay(Color.hairline).padding(.leading, 60) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

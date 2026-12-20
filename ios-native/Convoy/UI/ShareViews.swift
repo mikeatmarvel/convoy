@@ -60,6 +60,7 @@ struct ShareView: View {
     private func set(_ acct: String, _ on: Bool) {
         guard live else { if on { chosen.insert(acct) } else { chosen.remove(acct) }; return }
         switching[acct] = on
+        store.remember(acct, on)
         store.perform { s in
             defer { switching[acct] = nil }
             if on { s.say(try await s.startShare([acct])) } else { try await s.stopShare(acct); s.say("\(s.name(acct)) no longer sees you") }
@@ -68,6 +69,7 @@ struct ShareView: View {
 
     private func start() {
         busy = true
+        for (acct, _) in people { store.remember(acct, chosen.contains(acct)) }
         Task {
             defer { busy = false }
             do { store.say(try await store.startShare(Array(chosen))) } catch {
