@@ -70,7 +70,34 @@ xcodebuild test -project Convoy.xcodeproj -scheme "Convoy Local" -destination 'p
 The tests cover freshness, distances and CarPlay content. They also cover these against the real
 rules and functions: sharing, moving, stopping, stopping for one person, invites, a one-hour share
 running out and being extended, going offline and back, reading someone's location without
-permission, search, blocking, and securing an @name by phone.
+permission, search, blocking, securing an @name by phone, and deleting an account.
+
+Or let fastlane start the emulators, run the tests and stop them: `bundle exec fastlane ios test`.
+
+## Release with fastlane
+
+Run these from `ios-native/`. The gems are the repo root's: run `bundle install` once.
+
+| Command | What it does |
+|---|---|
+| `bundle exec fastlane ios test` | runs the tests against its own local emulators |
+| `bundle exec fastlane ios check` | checks the App Store Connect key, changing nothing |
+| `bundle exec fastlane ios build` | makes a signed App Store build in `build/fastlane/`, not uploaded |
+| `bundle exec fastlane ios beta` | makes the build and uploads it to TestFlight |
+
+`build` and `beta` use the next free TestFlight build number. They also accept `version:1.0.1`, and
+`carplay:true` once Apple has approved CarPlay.
+
+All but `test` need an App Store Connect API key for the Marvel Apps team, with the App Manager role
+(App Store Connect > Users and Access > Integrations). Put its IDs in `fastlane/.env`, which git ignores:
+
+```
+ASC_KEY_ID=XXXXXXXXXX
+ASC_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
+
+The key file is read from `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`, or from `ASC_KEY_PATH`.
+The app `com.marvelapps.convoy` must exist in App Store Connect before the first upload.
 
 ## How it's put together
 
@@ -87,8 +114,8 @@ minutes.
 
 ## Known limits
 
-- **No account deletion.** The App Store requires it in apps that create accounts. The server already
-  has the logic (`releaseAccount` in `core.js`) but no function an app can call.
+- **Account deletion needs a deploy.** Settings > Delete account calls the `deleteAccount` function.
+  Until that is deployed, it says the account wasn't deleted. Deploy it before releasing the app.
 - **No push notifications.** The backend sends none, so an invite shows only while Convoy is running.
 - **A phone and a car are separate accounts.** The backend has no way to add an iPhone to a car's
   existing @name.

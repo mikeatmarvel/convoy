@@ -4,3 +4,6 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+fastlane/report.xml
+fastlane/.env*
+*.p8

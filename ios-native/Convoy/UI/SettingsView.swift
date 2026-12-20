@@ -31,7 +31,46 @@ struct SettingsView: View {
                     }
                 } footer: { Text("Your location leaves this phone only while you're sharing.") }
                 Section { Link("Privacy", destination: URL(string: "https://convoy-c1dbd.web.app/privacy.html")!) }
+                Section { NavigationLink("Delete account") { DeleteAccountView() } }
             }
+        }
+    }
+}
+
+private struct DeleteAccountView: View {
+    @Environment(ConvoyStore.self) private var store
+    @State private var asking = false
+    @State private var busy = false
+    @State private var failed = false
+
+    var body: some View {
+        let name = store.profile?.at ?? "your @name"
+        List {
+            Section {
+                Text("This deletes \(name), your name, who you follow and who follows you. Any sharing stops right away.").text(.body)
+                Text("\(name) becomes free for anyone to choose. This can't be undone.").text(.body)
+            }
+            Section {
+                Button(role: .destructive) { asking = true } label: { if busy { ProgressView() } else { Text("Delete account") } }
+                    .disabled(busy || !store.online).accessibilityIdentifier("delete-account")
+            } footer: {
+                if !store.online { Text("You need an internet connection to delete your account.") }
+                else if failed { Text("Your account wasn't deleted. Try again.").foregroundStyle(Color.danger) }
+            }
+        }
+        .navigationTitle("Delete account")
+        .navigationBarBackButtonHidden(busy)
+        .interactiveDismissDisabled(busy)
+        .confirmationDialog("Delete \(name)?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive, action: delete)
+        } message: { Text("This can't be undone.") }
+    }
+
+    private func delete() {
+        busy = true; failed = false
+        Task {
+            do { try await store.deleteAccount(); store.say("Your account is deleted") } catch { failed = true }
+            busy = false
         }
     }
 }

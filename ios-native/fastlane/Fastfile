@@ -1,0 +1,76 @@
+# Convoy native iPhone + CarPlay app. Run from ios-native/ (the gems are the repo root's Gemfile).
+# The Android car app has its own lanes in the repo root's fastlane/.
+#
+#   bundle exec fastlane ios test                run the tests against local Firebase emulators
+#   bundle exec fastlane ios build               signed App Store build in build/fastlane/, nothing uploaded
+#   bundle exec fastlane ios beta                build and upload to TestFlight (internal testers)
+#   bundle exec fastlane ios check               check the App Store Connect key, changing nothing
+#
+# build and beta accept carplay:true, once Apple has granted the CarPlay entitlement (docs/CARPLAY.md).
+# build, beta and check need an App Store Connect API key: see README.md, "Release with fastlane".
+
+default_platform(:ios)
+
+PROJECT = "Convoy.xcodeproj"
+OUTPUT = "build/fastlane"
+
+platform :ios do
+  desc "Run the tests against local Firebase emulators. Options: device:\"iPhone 17\""
+  lane :test do |options|
+    device = options[:device] || "iPhone 17"
+    command = ["xcodebuild", "test", "-project", File.expand_path("../#{PROJECT}"), "-scheme", "Convoy Local",
+               "-destination", "platform=iOS Simulator,name=#{device}",
+               "-derivedDataPath", File.expand_path("../build/dd"), "-quiet"].shelljoin
+    # emulators.sh starts the emulators, runs the command and stops them, passing on its result.
+    sh("../tools/emulators.sh", command)
+  end
+
+  desc "Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1 carplay:true"
+  lane :build do |options|
+    archive(options, options[:build_number] || next_build_number)
+  end
+
+  desc "Build and upload to TestFlight. Options: build_number:12 version:1.0.1 carplay:true"
+  lane :beta do |options|
+    archive(options, options[:build_number] || next_build_number)
+    upload_to_testflight(api_key: asc_key, skip_waiting_for_build_processing: true)
+  end
+
+  desc "Check the App Store Connect key and show the latest TestFlight build, changing nothing"
+  lane :check do
+    UI.success("Key works. The next build number is #{next_build_number}.")
+  end
+
+  private_lane :next_build_number do
+    latest_testflight_build_number(api_key: asc_key, initial_build_number: 0) + 1
+  end
+
+  # Version settings go on the command line, so a release leaves no changes in the project.
+  def archive(options, build_number)
+    settings = { "CURRENT_PROJECT_VERSION" => build_number }
+    settings["MARKETING_VERSION"] = options[:version] if options[:version]
+    settings["CONVOY_CARPLAY_APPROVED"] = "YES" if options[:carplay]
+    # Xcode makes and downloads the signing profile itself, using the same key.
+    signing = ["-allowProvisioningUpdates", "-authenticationKeyPath", key_path,
+               "-authenticationKeyID", ENV["ASC_KEY_ID"], "-authenticationKeyIssuerID", ENV["ASC_ISSUER_ID"]].shelljoin
+    build_app(
+      project: PROJECT, scheme: "Convoy", configuration: "Release",
+      output_directory: OUTPUT, output_name: "Convoy.ipa", export_method: "app-store",
+      xcargs: "#{settings.map { |k, v| "#{k}=#{v.to_s.shellescape}" }.join(' ')} #{signing}",
+      export_xcargs: signing,
+      export_options: { signingStyle: "automatic", teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id) }
+    )
+  end
+
+  def key_path
+    missing = %w[ASC_KEY_ID ASC_ISSUER_ID].select { |k| ENV[k].to_s.empty? }
+    UI.user_error!("Set #{missing.join(' and ')} (see README.md, \"Release with fastlane\")") unless missing.empty?
+    path = File.expand_path(ENV["ASC_KEY_PATH"] || "~/.appstoreconnect/private_keys/AuthKey_#{ENV['ASC_KEY_ID']}.p8")
+    UI.user_error!("No App Store Connect key at #{path}") unless File.exist?(path)
+    path
+  end
+
+  def asc_key
+    app_store_connect_api_key(key_id: ENV["ASC_KEY_ID"], issuer_id: ENV["ASC_ISSUER_ID"], key_filepath: key_path)
+  end
+end

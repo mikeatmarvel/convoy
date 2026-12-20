@@ -350,6 +350,14 @@ final class ConvoyStore {
         _ = try await backend.call("createAccount", ["handle": handle, "firstName": first, "lastName": last, "kind": "iphone"])
     }
 
+    /// Deletes the account and everything about it. The listener on this phone's account then finds
+    /// nothing there, which returns every screen to choosing an @name.
+    func deleteAccount() async throws {
+        let acct = account.acct
+        _ = try await backend.call("deleteAccount")
+        if let acct { defaults.removeObject(forKey: "excluded.\(acct)") }
+    }
+
     func setName(first: String, last: String) async throws {
         _ = try await backend.call("setName", ["firstName": first, "lastName": last])
     }

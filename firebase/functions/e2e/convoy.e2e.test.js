@@ -182,6 +182,27 @@ test("Convoy end to end", { skip, timeout: 180_000 }, async (t) => {
     assert.equal(acc.secureBy, undefined);
   });
 
+  await t.test("delete accounts: the number's sign-in goes too, unless the phone app uses it", async () => {
+    const { users } = await adminApp.auth().getUsers([{ phoneNumber: "+15555550123" }]);
+    assert.equal(users.length, 1);
+    await alpha.call("deleteAccount");
+    await until(`accounts/${alpha.acct}`, (v) => v === null);
+    await until("search", (v) => !Object.keys(v || {}).some((k) => k.endsWith(`~${alpha.acct}`)));
+    assert.ok(!JSON.stringify((await adb.ref().get()).val()).includes(alpha.acct), "nothing about it is left");
+    assert.equal((await adminApp.auth().getUsers([{ phoneNumber: "+15555550123" }])).users.length, 0);
+
+    const { code } = await beta.call("startSecure");
+    const idToken = await phoneSignIn("+15555550124");
+    await fetch(`http://${FN_HOST}/${PROJECT}/us-central1/completeSecure`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ data: { code } }),
+    });
+    const other = await adminApp.auth().getUserByPhoneNumber("+15555550124");
+    await adb.ref(`users/${other.uid}/name`).set("Bea"); // also signed in to the phone app
+    await beta.call("deleteAccount");
+    assert.equal((await adb.ref(`accounts/${beta.acct}`).get()).val(), null);
+    assert.ok(await adminApp.auth().getUserByPhoneNumber("+15555550124"));
+  });
+
   /** Signs in with a phone number on the Auth emulator (codes are read from the emulator). */
   async function phoneSignIn(phoneNumber) {
     const base = `http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1`;

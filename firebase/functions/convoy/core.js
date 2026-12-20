@@ -73,6 +73,9 @@ class ConvoyError extends Error {
 
 const cleanText = (s, max) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
+/** "+1 313…" as a database key: "p1313…". */
+const phoneKeyOf = (phone) => phone.replace(/[^0-9+]/g, "").replace("+", "p");
+
 function cleanVehicle(v, now) {
   if (!v || typeof v !== "object") return null;
   const make = cleanText(v.make, 30);
@@ -84,7 +87,11 @@ function cleanVehicle(v, now) {
   return { make, model, year, source: v.source === "car" ? "car" : "manual" };
 }
 
-function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
+/**
+ * @param {(phone: string) => Promise<void>} [forgetPhone] called when a deleted account was the
+ *   last one secured by this number, to delete the number's own sign-in
+ */
+function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }) {
   const makeCode = randomCode || (() => {
     const crypto = require("node:crypto");
     let c = "";
@@ -285,7 +292,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
     if (!entry || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That code has expired. Show a new one on the car.");
     const account = await val(`accounts/${entry.acct}`);
     if (!account) throw new ConvoyError("not-found", "released", "That @name was released. Pick it again on the car.");
-    const phoneKey = who.phone.replace(/[^0-9+]/g, "").replace("+", "p");
+    const phoneKey = phoneKeyOf(who.phone);
     if (!account.securedAt) {
       const owned = Object.keys((await val(`phones/${phoneKey}`)) || {});
       if (!owned.includes(entry.acct) && owned.length >= MAX_ACCOUNTS_PER_PHONE) {
@@ -316,14 +323,31 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
       if (acct && (await val(`accounts/${acct}`))) {
         Object.assign(updates, {
           [`accounts/${acct}/securedAt`]: t, [`accounts/${acct}/phone`]: phone, [`accounts/${acct}/secureBy`]: null,
-          [`phones/${phone.replace("+", "p")}/${acct}`]: t,
+          [`phones/${phoneKeyOf(phone)}/${acct}`]: t,
         });
       }
       await db.ref().update(updates);
     }
   }
 
-  /** Deletes an account and frees its @name. Used for @names not secured in time. */
+  /**
+   * The person deleted their account: everything about it goes, for good, and the @name is free
+   * again. Any sharing ends at once. Asking again (a retry after a lost answer) is fine.
+   * Reports made about or by the account are kept, as a safety record.
+   */
+  async function deleteAccount(uid) {
+    const d = await val(`devices/${uid}`);
+    if (!d || !d.acct) return { deleted: true };
+    const phone = await val(`accounts/${d.acct}/phone`);
+    await releaseAccount(d.acct, "deleted");
+    if (phone && forgetPhone && !(await val(`phones/${phoneKeyOf(phone)}`))) {
+      // The account is already gone, so a failure here mustn't look like the deletion failed.
+      try { await forgetPhone(phone); } catch (e) { console.error("phone sign-in not deleted", e); }
+    }
+    return { deleted: true };
+  }
+
+  /** Deletes an account and frees its @name: not secured in time, or deleted by its owner. */
   async function releaseAccount(acct, reason = "not-secured") {
     const account = await val(`accounts/${acct}`);
     if (!account) return false;
@@ -337,8 +361,12 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
       [`accounts/${acct}`]: null, [`profiles/${acct}`]: null, [`vehicle/${acct}`]: null, [`drivers/${acct}`]: null,
       [`accountDevices/${acct}`]: null, [`follows/${acct}`]: null, [`followers/${acct}`]: null, [`blocks/${acct}`]: null,
       [`grants/${acct}`]: null, [`incoming/${acct}`]: null, [`feeds/${acct}`]: null, [`publish/${acct}`]: null,
-      [`endedSessions/${acct}`]: null, [`releasedAccounts/${acct}`]: { handle: account.handle, reason, at: t },
+      [`endedSessions/${acct}`]: null, [`shareRequests/${acct}`]: null, [`shareResults/${acct}`]: null,
+      [`diag/${acct}`]: null, [`rateLimits/${acct}`]: null,
+      // No record of a person who asked to be deleted.
+      [`releasedAccounts/${acct}`]: reason === "deleted" ? null : { handle: account.handle, reason, at: t },
     };
+    if (account.phone) updates[`phones/${phoneKeyOf(account.phone)}/${acct}`] = null;
     if (account.handle && (await val(`handles/${handleKey(account.handle)}`)) === acct) updates[`handles/${handleKey(account.handle)}`] = null;
     if (account.secureCode) updates[`secureCodes/${account.secureCode}`] = null;
     for (const uid of Object.keys(devices || {})) updates[`devices/${uid}`] = null;
@@ -822,7 +850,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode }) {
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, releaseAccount, releaseUnsecured,
+    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, deleteAccount, releaseAccount, releaseUnsecured,
   };
 }
 

@@ -541,6 +541,46 @@ test("accounts from before the rule get a window from now; @mmoa1 is kept with i
   assert.deepEqual(released, [O]);
 });
 
+test("deleting an account ends its sharing and leaves nothing about it behind", async () => {
+  const { core, db, clock, A, B, C } = await threeCars();
+  await core.backfillSearch();
+  await db.ref().update({
+    [`accounts/${A}/phone`]: "+13135550123", [`phones/p13135550123/${A}`]: 1, [`phones/p13135550123/${C}`]: 1,
+    [`shareResults/${A}`]: { id: "old" }, [`diag/${A}/uA`]: { at: 1 },
+  });
+  const s1 = await core.startShare("uA", { recipients: [B, C], scope: "drive" });
+  await core.startShare("uB", { recipients: [A], scope: "drive" });
+  await publish(db, A, s1.sessionId || (await db.ref(`sessions/${A}/id`).get()).val(), clock.t);
+  await core.onPublish(A, (await db.ref(`publish/${A}`).get()).val());
+  assert.ok((await db.ref(`feeds/${B}/${A}`).get()).val(), "B sees A before");
+
+  assert.deepEqual(await core.deleteAccount("uA"), { deleted: true });
+  const all = (await db.ref().get()).val();
+  assert.ok(!JSON.stringify(all).includes(A), "its ID is nowhere in the database");
+  assert.ok(!JSON.stringify(all).includes("antaranfamily"), "nor its @name");
+  assert.equal(all.profiles[B].following, 0);
+  assert.equal(all.profiles[C].following, 0);
+  assert.ok(all.phones.p13135550123[C], "the number still secures the other @name");
+
+  assert.deepEqual(await core.deleteAccount("uA"), { deleted: true }, "asking again is fine");
+  assert.ok((await core.createAccount("uA", { handle: "antaranfamily" })).acct, "the same phone can start over");
+});
+
+test("a phone number's sign-in is deleted only with the last @name it secures", async () => {
+  const { db } = await setup();
+  const forgotten = [];
+  let n = 0;
+  const core = makeCore({ db, newId: () => `n${++n}`, forgetPhone: async (p) => { forgotten.push(p); throw new Error("auth is down"); } });
+  for (const [uid, handle] of [["u1", "firstcar"], ["u2", "secondcar"]]) {
+    const { acct } = await core.createAccount(uid, { handle });
+    await db.ref().update({ [`accounts/${acct}/phone`]: "+13135550123", [`phones/p13135550123/${acct}`]: 1 });
+  }
+  await core.deleteAccount("u1");
+  assert.deepEqual(forgotten, []);
+  assert.deepEqual(await core.deleteAccount("u2"), { deleted: true }, "a failure there doesn't undo or hide the deletion");
+  assert.deepEqual(forgotten, ["+13135550123"]);
+});
+
 // ---- Share requests (written by the car straight to the database) ----------------------------
 
 test("a share request starts and stops this drive, answers once, and refuses stale or foreign requests", async () => {

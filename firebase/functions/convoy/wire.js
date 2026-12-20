@@ -12,9 +12,24 @@ let core;
 function getCore() {
   if (!core) {
     const db = admin.database();
-    core = makeCore({ db, newId: () => db.ref().push().key });
+    core = makeCore({ db, newId: () => db.ref().push().key, forgetPhone });
   }
   return core;
+}
+
+/**
+ * Deletes the Firebase sign-in made when a number secured an @name. The phone and web app signs in
+ * with the same phone numbers: if this one has anything there, its sign-in stays.
+ */
+async function forgetPhone(phone) {
+  let user;
+  try { user = await admin.auth().getUserByPhoneNumber(phone); } catch (e) {
+    if (e.code === "auth/user-not-found") return;
+    throw e;
+  }
+  const inPhoneApp = await Promise.all(["users", "userCircles", "owners", "visibleTo"]
+    .map(async (p) => (await admin.database().ref(`${p}/${user.uid}`).get()).exists()));
+  if (!inPhoneApp.includes(true)) await admin.auth().deleteUser(user.uid);
 }
 
 function uidOf(req) {
@@ -48,6 +63,7 @@ exports.completeSecure = onCall(async (req) => {
 
 exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle, uid));
 exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));
+exports.deleteAccount = callable((c, uid) => c.deleteAccount(uid));
 exports.searchHandle = callable(async (c, uid, d) => ({ results: await c.searchHandle(uid, d.query) }));
 exports.follow = callable((c, uid, d) => c.follow(uid, d.acct));
 exports.unfollow = callable((c, uid, d) => c.unfollow(uid, d.acct));

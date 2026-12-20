@@ -189,6 +189,26 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(eve.shared.isEmpty)
     }
 
+    func testDeleteAccount() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let a = al.account.acct!, handle = al.profile!.handle
+        try await connect(al, bea)
+        al.report(fix: fix(42.9, -83))
+        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await wait("Bea sees Al") { !bea.shared.isEmpty }
+
+        try await al.deleteAccount()
+        try await wait("back to choosing an @name") { al.account == .none && al.session == nil }
+        XCTAssertFalse(al.isPublisher, "nothing leaves the phone any more")
+        try await wait("Al is gone for Bea") { bea.shared.isEmpty && bea.following.isEmpty && bea.followers.isEmpty && bea.profiles[a] == nil }
+
+        let again = try await al.checkHandle(handle)
+        XCTAssertTrue(again.available)
+        try await al.createAccount(handle: handle, first: "Al", last: "")
+        try await wait("starts over") { al.account.acct != nil && al.account.acct != a }
+        XCTAssertTrue(al.followers.isEmpty)
+    }
+
     func testSearchBlockAndSecure() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea")
         let search = PeopleSearch(store: al)
