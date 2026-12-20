@@ -1,0 +1,14 @@
+Convoy shows people on a map only when they choose to share with each other.
+
+To try it you need two iPhones, or an iPhone and a simulator:
+1. Open Convoy on both, pick an @name on each, and allow location. A phone number is optional ("Not now", then "Skip anyway").
+2. On the first, tap + and add the second by @name. On the second, tap + and Approve.
+3. Tap Share on either one. The other sees it on the map. Tap the same button to pause.
+
+Background location: sharing continues while the iPhone is locked, so the people someone picked still see them on a drive. It runs only while the person is sharing, and stops when they pause.
+
+CarPlay (driving task): the driver sees the people sharing with them and how far away they are, starts or stops sharing, and can open directions in Apple Maps. Convoy does not provide navigation.
+
+Deleting: Settings, then "Delete @name". It removes the account and everything kept with it.
+
+Safety: a person can be blocked or reported from their page (tap them on the map or in People).

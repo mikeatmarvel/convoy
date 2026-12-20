@@ -7,3 +7,4 @@ xcuserdata/
 fastlane/report.xml
 fastlane/.env*
 *.p8
+fastlane/Preview.html

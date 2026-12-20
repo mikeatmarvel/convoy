@@ -84,6 +84,8 @@ Run these from `ios-native/`. The gems are the repo root's: run `bundle install`
 | `bundle exec fastlane ios check` | checks the App Store Connect key, changing nothing |
 | `bundle exec fastlane ios build` | makes a signed App Store build in `build/fastlane/`, not uploaded |
 | `bundle exec fastlane ios beta` | makes the build and uploads it to TestFlight |
+| `bundle exec fastlane ios listing_check` | checks the App Store text, links and screenshots, sending nothing |
+| `bundle exec fastlane ios listing` | shows a preview, asks, then sends them to App Store Connect. Never submits for review |
 
 `build` and `beta` use the next free TestFlight build number. They also accept `version:1.0.1`.
 
@@ -97,6 +99,16 @@ ASC_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 The key file is read from `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`, or from `ASC_KEY_PATH`.
 The app `com.marvelapps.convoy` must exist in App Store Connect before the first upload.
+
+### App Store listing
+
+- Text: `fastlane/metadata/`, in the voice of `design/README.md`. Age rating answers: `fastlane/age_rating.json`.
+- Screenshots: `fastlane/screenshots/`, made by `python3 store/screenshots.py` from the app screens in
+  `store/screens/` and `docs/screenshots/`. Apple has no separate place for CarPlay pictures.
+- App Review's contact is a real person, so it goes in `fastlane/.env`, never in the repo:
+  `REVIEW_FIRST_NAME`, `REVIEW_LAST_NAME`, `REVIEW_PHONE`, `REVIEW_EMAIL`. The notes are `fastlane/review_notes.txt`.
+- The support link needs `store/web/support.html` published on Firebase Hosting. `listing_check` fails until it is.
+- By hand in App Store Connect: App Privacy answers, price and countries, choosing the build, Submit for Review.
 
 ## How it's put together
 

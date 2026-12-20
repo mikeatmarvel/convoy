@@ -5,8 +5,10 @@
 #   bundle exec fastlane ios build               signed App Store build in build/fastlane/, nothing uploaded
 #   bundle exec fastlane ios beta                build and upload to TestFlight (internal testers)
 #   bundle exec fastlane ios check               check the App Store Connect key, changing nothing
+#   bundle exec fastlane ios listing_check       check the App Store text, links and pictures, changing nothing
+#   bundle exec fastlane ios listing             send them to App Store Connect (never submits for review)
 #
-# build, beta and check need an App Store Connect API key: see README.md, "Release with fastlane".
+# build, beta, check and listing need an App Store Connect API key: see README.md, "Release with fastlane".
 
 default_platform(:ios)
 
@@ -40,6 +42,26 @@ platform :ios do
     UI.success("Key works. The next build number is #{next_build_number}.")
   end
 
+  desc "Check the App Store text, links and screenshots, sending nothing"
+  lane :listing_check do
+    problems = listing_problems
+    UI.user_error!("Fix before sending:\n- #{problems.join("\n- ")}") unless problems.empty?
+    UI.success("The App Store listing is ready to send.")
+  end
+
+  desc "Send the App Store text, categories, age rating and screenshots. Never submits for review. Options: yes:true (don't ask first)"
+  lane :listing do |options|
+    listing_check
+    upload_to_app_store(
+      api_key: asc_key, force: options[:yes] ? true : false, # without yes:true it shows a preview and asks
+      metadata_path: "fastlane/metadata", screenshots_path: "fastlane/screenshots", overwrite_screenshots: true,
+      app_rating_config_path: "fastlane/age_rating.json", app_review_information: review_information,
+      skip_binary_upload: true, skip_app_version_update: true, submit_for_review: false,
+      run_precheck_before_submit: false
+    )
+    UI.important("Still by hand in App Store Connect: App Privacy answers, price and countries, the build, and Submit for Review.")
+  end
+
   private_lane :next_build_number do
     latest_testflight_build_number(api_key: asc_key, initial_build_number: 0) + 1
   end
@@ -59,6 +81,40 @@ platform :ios do
       xcargs: "#{settings.map { |k, v| "#{k}=#{v.to_s.shellescape}" }.join(' ')} #{signing}",
       export_options: { signingStyle: "automatic", teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id) }
     )
+  end
+
+  LIMITS = { "name" => 30, "subtitle" => 30, "keywords" => 100, "promotional_text" => 170, "description" => 4000 }
+  # design/README.md, "Words", plus other platforms, which App Review rejects.
+  NEVER = /\b(track\w*|monitor\w*|locate|spy\w*|geofence|gps|android|google)\b|!/i
+
+  def listing_problems
+    require "net/http"
+    text = ->(name) { File.read("metadata/en-US/#{name}.txt").strip }
+    problems = LIMITS.filter_map { |name, max| "#{name} has #{text[name].length} of #{max} characters" if text[name].length > max }
+    LIMITS.each_key { |name| text[name].scan(NEVER) { problems << "#{name} says \"#{$&}\"" } }
+    # The web app answers every address, so look for words only the right page has.
+    { "support_url" => "support@marvelapps.com", "privacy_url" => "privacy policy", "marketing_url" => "Marvel Apps" }.each do |name, words|
+      page = Net::HTTP.get(URI(text[name])).force_encoding("UTF-8") rescue ""
+      problems << "#{text[name]} isn't the right page yet" unless page.include?(words)
+    end
+    shots = Dir["screenshots/en-US/*.png"]
+    problems << "#{shots.size} screenshots, Apple takes 1 to 10" unless shots.size.between?(1, 10)
+    shots.each do |shot|
+      size = File.binread(shot, 8, 16).unpack("N2")
+      problems << "#{File.basename(shot)} is #{size.join(' x ')}, not 1320 x 2868" unless size == [1320, 2868]
+    end
+    problems
+  end
+
+  # The contact is a real person, so it comes from fastlane/.env and never from the repo.
+  def review_information
+    contact = { first_name: "REVIEW_FIRST_NAME", last_name: "REVIEW_LAST_NAME", phone_number: "REVIEW_PHONE", email_address: "REVIEW_EMAIL" }
+              .transform_values { |name| ENV[name].to_s }
+    if contact.values.any?(&:empty?)
+      UI.important("No App Review contact sent: set REVIEW_FIRST_NAME, REVIEW_LAST_NAME, REVIEW_PHONE and REVIEW_EMAIL in fastlane/.env")
+      return nil
+    end
+    contact.merge(notes: File.read("review_notes.txt"))
   end
 
   def key_path
