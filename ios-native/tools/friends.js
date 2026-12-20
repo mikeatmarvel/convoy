@@ -60,8 +60,8 @@ async function person(handle, firstName, kind, color) {
   await admin("PATCH", `accounts/${acct}`, { securedAt: Date.now(), secureBy: null });
   return {
     handle, acct, call,
-    async share(to, scope) {
-      const r = await call("startShare", { recipients: [to], scope });
+    async share(to) {
+      const r = await call("startShare", { recipients: [to], scope: "open" });
       this.session = r.sessionId;
       return r.results[to];
     },
@@ -112,7 +112,7 @@ const cmds = {
       const t = Date.now();
       await admin("PATCH", "", { [`follows/${me}/${p.acct}`]: t, [`followers/${p.acct}/${me}`]: t });
     }
-    console.log("Beth:", await beth.share(me, "drive"), "· Sam:", await sam.share(me, "hour"), "· Nina:", await nina.share(me, "drive"));
+    console.log("Beth:", await beth.share(me), "· Sam:", await sam.share(me), "· Nina:", await nina.share(me));
     let n = 0;
     const move = async () => {
       const a = (n++ * Math.PI) / 120;

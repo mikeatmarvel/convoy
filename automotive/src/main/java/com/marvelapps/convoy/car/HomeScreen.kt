@@ -107,7 +107,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 }
                 launch { ConvoyBackend.answers.collect { onAnswer(it) } }
                 launch {
-                    // Keep "Updated 4 min ago" and sharing durations honest.
+                    // Keep "Updated 4 min ago" honest.
                     while (isActive) {
                         delay(20_000)
                         if (surfaceSet) renderer.setVehicles(pins())
@@ -159,7 +159,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val now = ServerClock.now()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
             "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
-            "${ConvoyBackend.session.value?.id}|${durationText(now)}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.status.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
+            "${ConvoyBackend.session.value?.id}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.status.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
     }
@@ -187,45 +187,6 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             Freshness.RECENT -> "${carContext.getString(R.string.updated_ago, Freshness.minutesAgo(s.ts, now))} · $source"
             Freshness.OFFLINE -> carContext.getString(R.string.offline)
         }
-    }
-
-    /** Shares that end by the clock: 1-hour shares, accepted or still waiting for an answer. */
-    private fun hourShares() =
-        (ConvoyBackend.grants.value.values + ConvoyBackend.invited.value.values).filter { it.scope == "hour" }
-
-    /** What's left: "1 h 48 min left" for 1-hour shares, "This drive" otherwise; null when not sharing. */
-    private fun durationText(now: Long): String? {
-        ConvoyBackend.session.value ?: return null
-        val hour = hourShares()
-        if (hour.isNotEmpty()) return carContext.getString(R.string.time_left, minutes(hour.maxOf { it.expiresAt } - now))
-        if (ConvoyBackend.grants.value.isNotEmpty()) return carContext.getString(R.string.scope_drive)
-        val waiting = ConvoyBackend.invited.value.size
-        return if (waiting > 0) carContext.getString(R.string.sharing_waiting, waiting) else null
-    }
-
-    /** 1-hour shares already at the 12-hour limit for one drive. */
-    private fun atCap(): Boolean {
-        val session = ConvoyBackend.session.value ?: return false
-        val until = hourShares().maxOfOrNull { it.expiresAt } ?: return false
-        return until >= session.startedAt + 12 * 3_600_000L - 60_000L
-    }
-
-    /** "1 h 48 min left · Sharing with 3". */
-    private fun withCount(text: String, n: Int) =
-        if (n > 0) "$text · ${carContext.getString(R.string.shared_with_n, n)}" else text
-
-    private fun addHour() {
-        lifecycleScope.launch {
-            runCatching { ConvoyBackend.extendShare() }
-                .onSuccess { CarToast.makeText(carContext, R.string.hour_added, CarToast.LENGTH_SHORT).show() }
-                .onFailure { CarToast.makeText(carContext, R.string.try_again, CarToast.LENGTH_LONG).show() }
-        }
-    }
-
-    private fun minutes(ms: Long): String {
-        val m = (ms.coerceAtLeast(0) / 60_000).toInt()
-        return if (m < 60) carContext.getString(R.string.duration_min, m)
-        else carContext.getString(R.string.duration_h_min, m / 60, m % 60)
     }
 
     override fun onGetTemplate(): Template {
@@ -293,7 +254,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             addRow(
                 Row.Builder()
                     .setTitle(carContext.getString(if (online) R.string.share_starting else R.string.share_when_online))
-                    .addText(carContext.getString(R.string.share_starting_text, ShareDefaults.audience(carContext).size))
+                    .addText(carContext.getString(R.string.share_with_names, joinNames(carContext, ShareDefaults.audience(carContext))))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(ShareScreen(carContext)) }
                     .build()
@@ -306,7 +267,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(carContext.getString(R.string.secure_title, profile.handle.let { "@$it" }))
                     .addText(secureTimeText(carContext))
-                    .setImage(icon(R.drawable.ic_person, CarColor.createCustom(ConvoyTokens.DANGER, ConvoyTokens.DANGER_DARK)), Row.IMAGE_TYPE_ICON)
+                    .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(SecureScreen(carContext)) }
                     .build()
@@ -320,8 +281,13 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         if (nothingToList) {
             addRow(
                 Row.Builder()
-                    .setTitle(carContext.getString(R.string.nobody_sharing))
-                    .addText(carContext.getString(R.string.tap_share_to_start))
+                    .setTitle(carContext.getString(R.string.not_sharing))
+                    .addText(
+                        ShareDefaults.audience(carContext).let { who ->
+                            if (who.isEmpty()) carContext.getString(R.string.share_nobody)
+                            else carContext.getString(R.string.share_with_names, joinNames(carContext, who))
+                        }
+                    )
                     .setBrowsable(true)
                     .setOnClickListener { openShare() }
                     .build()
@@ -333,24 +299,18 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val sharingNow = pending?.action != "stop" && ConvoyBackend.session.value != null &&
             (grants.isNotEmpty() || ConvoyBackend.invited.value.isNotEmpty())
 
-        // While sharing: show remaining time and provide sharing controls. Not sharing: no row;
-        // Share is in the top buttons. Stop is there too.
-        listOfNotNull(
-            if (sharingNow && hourShares().isNotEmpty()) Row.Builder()
-                .setTitle(withCount(durationText(now) ?: "", grants.size))
-                .addText(carContext.getString(if (atCap()) R.string.at_cap else R.string.tap_add_hour))
-                .setImage(icon(R.drawable.ic_add, brand), Row.IMAGE_TYPE_ICON)
-                .setBrowsable(true)
-                .setOnClickListener { if (!atCap()) addHour() else screenManager.push(SharingWithScreen(carContext)) }
-                .build()
-            else if (sharingNow) Row.Builder()
-                .setTitle(withCount(durationText(now) ?: carContext.getString(R.string.scope_drive), grants.size))
-                .addText(carContext.getString(R.string.until_drive_ends))
+        // While sharing: who sees this car. Not sharing: no row; Share is in the top buttons, and Stop too.
+        if (sharingNow) addRow(
+            Row.Builder()
+                .setTitle(
+                    if (grants.isNotEmpty()) carContext.getString(R.string.shared_with_n, grants.size)
+                    else carContext.getString(R.string.waiting_for, joinNames(carContext, ConvoyBackend.invited.value.keys))
+                )
+                .addText(if (grants.isNotEmpty()) sees(carContext, grants.keys) else carContext.getString(R.string.nobody_sees_you))
                 .setBrowsable(true)
                 .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }
                 .build()
-            else null
-        ).forEach { addRow(it) }
+        )
 
         // Invites waiting for this car's answer.
         ConvoyBackend.invites.value.values.sortedByDescending { it.since }.forEach { inv ->
@@ -504,7 +464,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     /**
-     * Play: share this drive with everyone switched on in Settings › Share with (by default, every
+     * Play: share with everyone switched on in Settings › Share with (by default, every
      * connection). No picker in the way; the choice is made once in Settings.
      */
     private fun openShare() {
@@ -533,8 +493,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     private fun onAnswer(a: ConvoyBackend.ShareAnswer) {
         val text = when {
             a.error == null && a.action == "stop" -> carContext.getString(R.string.sharing_stopped)
-            a.error == null && a.active > 0 -> carContext.getString(R.string.shared_with_n, a.active + a.invited)
-            a.error == null && a.invited > 0 -> carContext.getString(R.string.invite_sent)
+            a.error == null && a.active.isNotEmpty() -> sees(carContext, a.active)
+            a.error == null && a.invited.isNotEmpty() -> carContext.getString(R.string.waiting_for, joinNames(carContext, a.invited))
             a.error == null && a.limited -> carContext.getString(R.string.invites_limited)
             a.error == "stale" -> carContext.getString(R.string.share_stale)
             a.error == "publisher-elsewhere" -> carContext.getString(R.string.share_elsewhere)

@@ -43,11 +43,11 @@
     <!-- Location permission, explained before Android's dialog. Allow works only while parked. -->
 
     <!-- Location permission (Apple HIG style: in context, one at a time, plain purpose). -->
-    <string name="perm_title">Allow location?</string>
-    <string name="perm_message">Convoy uses this car\'s location only while you share it, and only with the people you choose.</string>
-    <string name="perm_bg_title">Share when Convoy is closed?</string>
-    <string name="perm_bg_message">Keeps a share going when Convoy isn\'t on screen. Next, choose \"Allow all the time.\"</string>
-    <string name="perm_off_title">Location is off</string>
+    <string name="perm_title">Share where you are?</string>
+    <string name="perm_message">Convoy only sends this car\'s location to people you share with. Until you do, nobody sees you.</string>
+    <string name="perm_bg_title">Keep sharing when Convoy is closed?</string>
+    <string name="perm_bg_message">So people you share with still see you when Convoy isn\'t on screen. Next, choose \"Allow all the time.\"</string>
+    <string name="perm_off_title">Convoy can\'t use your location</string>
     <string name="perm_off_message">To share this car, turn on location for Convoy in Settings.</string>
     <string name="perm_continue">Continue</string>
     <string name="perm_not_now">Not now</string>

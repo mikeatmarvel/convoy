@@ -2,12 +2,14 @@
 <!-- Identity, following and sharing (the 2026-12 pivot). Short, plain words for a car screen. -->
 <resources>
     <!-- Onboarding -->
-    <string name="setup_row_title">Choose your @name</string>
-    <string name="setup_row_text">Set up Convoy to follow and share</string>
-    <string name="handle_title">Choose your @name</string>
-    <string name="handle_hint">@name</string>
+    <string name="tagline">Your people, on the road.</string>
+    <string name="get_started">Get started</string>
+    <string name="setup_row_title">Name this car</string>
+    <string name="setup_row_text">See and share with your people</string>
+    <string name="handle_title">Name this car</string>
+    <string name="handle_hint">For example \@bluevan</string>
     <string name="handle_rules">Letters, numbers, _ and . · 3 to 20 characters</string>
-    <string name="handle_available">\@%1$s is available</string>
+    <string name="handle_available">\@%1$s is free</string>
     <string name="handle_taken">\@%1$s is taken</string>
     <string name="handle_too_short">At least 3 characters</string>
     <string name="handle_too_long">20 characters at most</string>
@@ -15,10 +17,9 @@
     <string name="handle_dots">A dot can\'t start or end it, or come twice in a row</string>
     <string name="handle_reserved">That @name is reserved</string>
     <string name="cant_check">Can\'t check right now. Check your connection.</string>
-    <string name="first_title">Your first name</string>
+    <string name="first_title">What should people call you?</string>
     <string name="first_hint">First name</string>
-    <string name="first_note">Optional. Only your first name is shown to others.</string>
-    <string name="first_needed">Add your first name</string>
+    <string name="first_note">Optional. People see it next to your @name.</string>
     <string name="last_title">Your last name</string>
     <string name="last_hint">Last name</string>
     <string name="last_note">Optional. Kept private.</string>
@@ -27,21 +28,15 @@
     <string name="car_right">Continue</string>
     <string name="car_skip">Skip</string>
     <string name="car_none">This car doesn\'t report its model</string>
-    <string name="next">Next</string>
     <string name="creating">Setting up @%1$s…</string>
-    <string name="create_failed">Couldn\'t set up your @name. Try again.</string>
-    <string name="secure_title">Secure %1$s</string>
-    <string name="secure_scan">Scan with your phone\'s camera</string>
+    <string name="create_failed">Couldn\'t save your @name. Try again.</string>
+    <string name="secure_title">Keep %1$s yours</string>
+    <string name="secure_scan">Scan with your phone to add your number</string>
     <string name="secure_or_visit">Or go to %1$s</string>
     <string name="secure_code">and enter %1$s</string>
-    <string name="secure_left">%1$d min left, or it\'s released</string>
-    <string name="secure_paused">10 min to secure it once you stop sharing</string>
-    <string name="secure_done">%1$s is secured</string>
-    <string name="protect_title">Protect your @name</string>
-    <string name="protect_text">Your @name is reserved for 14 days. Add a phone number to protect it and recover your account.</string>
-    <string name="protect_add">Add phone number</string>
-    <string name="protect_later">Later</string>
-    <string name="protect_add_iphone">You can add a phone number from the Convoy iPhone app when it\'s available.</string>
+    <string name="secure_left">Held for %1$d more min</string>
+    <string name="secure_paused">Held while you share</string>
+    <string name="secure_done">%1$s is yours to keep</string>
 
     <!-- Main screen -->
     <plurals name="followers_count">
@@ -49,37 +44,14 @@
         <item quantity="other">%d followers</item>
     </plurals>
     <string name="header_title">\@%1$s · %2$s</string>
-    <string name="header_sharing">%1$s · Sharing with %2$d</string>
-    <string name="header_not_sharing">%1$s · Not sharing</string>
-    <string name="share_row_title">Share location</string>
-    <string name="share_row_text">Choose who sees this drive</string>
-    <string name="sharing_drive">This drive · %1$s</string>
-    <string name="sharing_hour">1 hour · %1$s left</string>
-    <string name="tap_to_stop">Tap to stop sharing</string>
-    <string name="stop_sharing">Stop sharing</string>
-    <string name="sharing_stopped">Sharing stopped</string>
-    <string name="empty_title">Find someone you know to get started.</string>
-    <string name="empty_text">Search by @name</string>
+    <string name="sharing_stopped">You stopped sharing</string>
     <string name="live">Live</string>
     <string name="updated_ago">Updated %1$d min ago</string>
     <string name="offline">Offline</string>
     <string name="from_car">from the car</string>
     <string name="from_phone">from a phone</string>
-    <string name="duration_min">%1$d min</string>
-    <string name="duration_h_min">%1$d h %2$d min</string>
-    <string name="find">Find</string>
-    <string name="list_summary">Sharing with %1$d · %2$d sharing with you</string>
     <string name="share">Share</string>
     <string name="stop">Stop</string>
-    <string name="notif_share_drive">Share this drive</string>
-    <string name="notif_share_hour">Share 1 hour</string>
-    <string name="notif_add_hour">+1 hour</string>
-    <string name="notif_sharing_drive">Sharing with %1$d · this drive</string>
-    <string name="notif_sharing_hour">Sharing with %1$d · 1 hour</string>
-    <string name="notif_added_hour">Added an hour</string>
-    <string name="notif_stopped">Stopped sharing</string>
-    <string name="location_needed_title">Turn on location to share</string>
-    <string name="location_needed_text">Convoy uses this car\'s location only while you share.</string>
     <string name="try_again">Something went wrong. Try again.</string>
 
     <!-- Find and profile -->
@@ -92,20 +64,12 @@
     <string name="connected">You follow each other</string>
     <string name="follow">Follow</string>
     <string name="unfollow">Unfollow</string>
-    <string name="follow_note">Following never shares anyone\'s location. Sharing is always its own choice.</string>
+    <string name="follow_note">Following someone doesn\'t share your location. Sharing is always its own choice.</string>
     <string name="profile_first">Driving now: %1$s</string>
 
     <!-- Share and sharing-with -->
-    <string name="share_title">Share location</string>
-    <string name="share_for">For</string>
-    <string name="scope_drive">This drive</string>
-    <string name="scope_drive_text">Stops when this drive ends</string>
-    <string name="scope_hour">1 hour</string>
-    <string name="scope_hour_text">Stops after 1 hour</string>
-    <string name="share_with">With</string>
-    <string name="share_none">No one to share with yet. Find someone by @name.</string>
-    <string name="share_pick">Choose at least one person</string>
-    <string name="share_invited">Invited</string>
+    <string name="share_none">No one to share with yet. Find people by @name.</string>
+    <string name="share_invited">Waiting for a yes</string>
     <string name="offline_title">No internet</string>
     <string name="offline_text">Connect to Wi-Fi or your phone\'s hotspot</string>
     <string name="pin_color_title">Pin color</string>
@@ -115,44 +79,48 @@
     <string name="offline_settings_hint">Open the car\'s Settings › Wi-Fi to join your phone\'s hotspot</string>
     <string name="share_starting">Starting to share…</string>
     <string name="share_when_online">Will share when connected</string>
-    <string name="share_starting_text">This drive · %1$d people</string>
     <string name="share_stale">Didn\'t share: it waited too long without internet</string>
-    <string name="share_elsewhere">Already sharing from another device</string>
-    <string name="share_with_title">Share with</string>
-    <string name="share_with_note">▶ shares each drive with everyone switched on</string>
+    <string name="share_elsewhere">You\'re already sharing from somewhere else</string>
+    <string name="share_with_title">Who can see you?</string>
+    <string name="share_with_note">▶ shares with everyone switched on</string>
     <string name="share_with_everyone">Everyone (%1$d)</string>
     <string name="share_with_some">%1$d of %2$d people</string>
-    <string name="share_with_nobody">No connections yet</string>
-    <string name="share_this_drive_only">This drive only</string>
-    <string name="share_nobody">No one to share with. Switch people on in Share with.</string>
+    <string name="share_with_nobody">No one yet</string>
+    <string name="share_nobody">Find someone to share with</string>
     <string name="shared_with_n">Sharing with %1$d</string>
     <string name="share_failed">Couldn\'t share. Try again.</string>
-    <string name="sharing_with_title">Sharing with %1$d</string>
-    <string name="until_time">Until %1$s</string>
-    <string name="stop_all">Stop all sharing</string>
-    <string name="not_sharing">You\'re not sharing your location.</string>
+    <string name="stop_all">Stop sharing with everyone</string>
+    <string name="not_sharing">Not sharing</string>
+    <string name="names_two">%1$s and %2$s</string>
+    <string name="names_more">%1$s, %2$s and %3$d more</string>
+    <plurals name="see_you">
+        <item quantity="one">%1$s sees you</item>
+        <item quantity="other">%1$s see you</item>
+    </plurals>
+    <string name="sees_you">Sees you</string>
+    <string name="nobody_sees_you">Nobody sees you yet</string>
+    <string name="waiting_for">Waiting for %1$s to say yes</string>
+    <string name="asked_first">Asked first</string>
+    <string name="share_with_names">Share with %1$s</string>
+    <string name="no_longer_sharing">No longer sharing with you.</string>
     <!-- Invites, blocking, reporting, settings (stage 3) -->
-    <string name="invite_row_title">\@%1$s wants to share their location</string>
+    <string name="invite_row_title">\@%1$s wants to share with you</string>
     <string name="invite_row_text">Tap to answer</string>
-    <string name="invite_title">Share invite</string>
-    <string name="invite_text_drive">See where they are for this drive. You don\'t share yours unless you choose.</string>
-    <string name="invite_text_hour">See where they are for 1 hour. You don\'t share yours unless you choose.</string>
-    <string name="accept">Accept</string>
-    <string name="decline">Decline</string>
+    <string name="invite_title">Sharing with you</string>
+    <string name="invite_text">%1$s wants to share where they are with you. They won\'t see you.</string>
+    <string name="accept">See %1$s</string>
+    <string name="decline">No thanks</string>
     <string name="invite_gone">This invite has ended.</string>
-    <string name="accepted_title">You can see @%1$s</string>
-    <string name="accepted_text">They can\'t see you. Share yours too?</string>
-    <string name="share_mine">Share mine</string>
-    <string name="done">Done</string>
-    <string name="invite_sent">Invite sent. They see you only after accepting.</string>
+    <string name="accepted_title">You can see %1$s</string>
+    <string name="accepted_text">Want %1$s to see you too?</string>
+    <string name="share_mine">Share back</string>
+    <string name="done">Not now</string>
     <string name="invites_limited">Too many invites today. Try again tomorrow.</string>
-    <string name="invited_waiting">Invited · waiting for an answer</string>
-    <string name="sharing_waiting">Waiting for %1$d to accept</string>
+    <string name="invited_waiting">Waiting for a yes</string>
     <string name="block">Block</string>
-    <string name="block_or_report">Block or report</string>
     <string name="report">Report</string>
     <string name="block_title">Block @%1$s?</string>
-    <string name="block_text">They can\'t follow you or share with you, and any sharing between you stops now.</string>
+    <string name="block_text">They can\'t follow you or share with you. If you see each other now, that stops.</string>
     <string name="blocked_done">Blocked</string>
     <string name="cancel">Cancel</string>
     <string name="report_title">Report @%1$s</string>
@@ -184,13 +152,6 @@
     <string name="name_saved">Name saved</string>
 
     <!-- Time left -->
-    <string name="time_left">%1$s left</string>
-    <string name="tap_add_hour">Tap to add 1 hour</string>
-    <string name="hour_added">Added 1 hour</string>
-    <string name="at_cap">12 hours is the most for one drive</string>
-    <string name="until_drive_ends">Until this drive ends</string>
-    <string name="sharing_with_text">See who can see you, stop anyone</string>
-    <string name="nobody_sharing">Nobody is sharing with you</string>
-    <string name="tap_share_to_start">Tap Share above to share your drive</string>
+    <string name="sharing_with_text">See who, or stop anyone</string>
     <string name="use_value">Use “%1$s”</string>
 </resources>

@@ -125,7 +125,7 @@ test("Convoy end to end", { skip, timeout: 180_000 }, async (t) => {
   await t.test("play: a share request is answered and starts the drive", async () => {
     const id = `req-${Date.now()}`;
     const answer = await time("play → server answered", async () => {
-      await db.set(db.ref(alpha.db, `shareRequests/${alpha.acct}`), { id, uid: alpha.uid, action: "start", ts: Date.now(), recipients: { 0: beta.acct } });
+      await db.set(db.ref(alpha.db, `shareRequests/${alpha.acct}`), { id, uid: alpha.uid, action: "start", scope: "open", ts: Date.now(), recipients: { 0: beta.acct } });
       return until(`shareResults/${alpha.acct}`, (v) => v && v.id === id);
     });
     assert.equal(answer.error, undefined);

@@ -1,97 +1,79 @@
 import SwiftUI
 
-/// Who and for how long. Nothing is shared until Start is tapped.
+/// "Who can see you?": one switch per person. Before sharing, the switches choose and the button
+/// starts. While sharing, each switch takes effect as it's tapped.
 struct ShareView: View {
     @Environment(ConvoyStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var scope = ShareScope.drive
     @State private var chosen: Set<String> = []
+    /// What was just switched, held until the server's list catches up.
+    @State private var switching: [String: Bool] = [:]
+    @State private var live = false
     @State private var busy = false
 
     private var people: [(String, Profile)] {
-        store.connections.union(store.shared.map(\.owner)).subtracting(store.blocked)
+        store.connections.union(store.shared.map(\.owner)).union(store.grants.keys).union(store.invited.keys).subtracting(store.blocked)
             .compactMap { a in store.profiles[a].map { (a, $0) } }.sorted { $0.1.handle < $1.1.handle }
     }
 
     var body: some View {
-        SheetPage(title: "Share my location") {
+        SheetPage(title: "Who can see you?") {
             List {
                 Section {
-                    Picker("For", selection: $scope) { ForEach(ShareScope.allCases) { Text($0.title).tag($0) } }
-                        .pickerStyle(.segmented).listRowSeparator(.hidden)
-                } header: { Text("For") } footer: {
-                    Text(scope == .hour ? "Stops after 1 hour. You can add time or stop sooner." : "Keeps going until you stop. It also ends after 10 minutes without your location, or 12 hours at most.")
-                }
-                Section {
                     if people.isEmpty {
-                        Text("No one to share with yet. Find someone by @name and invite them.").text(.body).foregroundStyle(Color.inkMuted)
+                        Text("No one to share with yet. Find someone by @name first.").text(.body).foregroundStyle(Color.inkMuted)
                     }
                     ForEach(people, id: \.0) { acct, p in
-                        Toggle(isOn: Binding(get: { chosen.contains(acct) }, set: { if $0 { chosen.insert(acct) } else { chosen.remove(acct) } })) {
-                            PersonLabel(acct: acct, profile: p)
+                        Toggle(isOn: Binding(get: { isOn(acct) }, set: { set(acct, $0) })) {
+                            PersonLabel(acct: acct, profile: p, note: live ? note(acct) : nil)
                         }
-                        .tint(.brand)
+                        .tint(.brand).disabled(switching[acct] != nil).accessibilityIdentifier("share-\(p.handle)")
                     }
-                } header: { Text("With") } footer: { Text("Only the people switched on see you, and only while this share lasts.") }
+                } header: {
+                    Text("Only the people you switch on. You can stop any time.").text(.status).foregroundStyle(Color.inkMuted).textCase(nil)
+                }
+                if live, store.isSharing {
+                    Section { Button("Stop sharing with everyone", role: .destructive) { store.requestStop(); dismiss() } }
+                }
             }
             .safeAreaInset(edge: .bottom) {
-                Button(action: start) {
-                    if busy { ProgressView().tint(Color.onBrand) } else { Text(chosen.isEmpty ? "Choose at least one person" : "Share with \(chosen.count)") }
+                if !live {
+                    Button(action: start) {
+                        if busy { ProgressView().tint(Color.onBrand) } else { Text(chosen.isEmpty ? "Choose someone" : "Share with \(chosen.count)") }
+                    }
+                    .buttonStyle(PrimaryButton()).disabled(chosen.isEmpty || busy).padding(16).background(.bar)
+                    .accessibilityIdentifier("start-share")
                 }
-                .buttonStyle(PrimaryButton()).disabled(chosen.isEmpty || busy).padding(16).background(.bar)
-                .accessibilityIdentifier("start-share")
             }
         }
-        .onAppear { chosen = Set(store.audience) }
+        .onAppear { live = store.isSharing; chosen = Set(store.audience) }
+    }
+
+    private func isOn(_ acct: String) -> Bool {
+        live ? switching[acct] ?? (store.grants[acct] != nil || store.invited[acct] != nil) : chosen.contains(acct)
+    }
+
+    private func note(_ acct: String) -> String {
+        store.grants[acct] != nil ? "Sees you" : store.invited[acct] != nil ? "Waiting for a yes" : "Doesn't see you"
+    }
+
+    private func set(_ acct: String, _ on: Bool) {
+        guard live else { if on { chosen.insert(acct) } else { chosen.remove(acct) }; return }
+        switching[acct] = on
+        store.perform { s in
+            defer { switching[acct] = nil }
+            if on { s.say(try await s.startShare([acct])) } else { try await s.stopShare(acct); s.say("\(s.name(acct)) no longer sees you") }
+        }
     }
 
     private func start() {
         busy = true
         Task {
             defer { busy = false }
-            do {
-                store.say(Reason.answer(try await store.startShare(Array(chosen), scope: scope)))
-                dismiss()
-            } catch {
-                dismiss()
-                store.say(Reason.answer(ShareAnswer(action: .start, error: (error as? CallFailed)?.reason ?? "failed")), error: true)
+            do { store.say(try await store.startShare(Array(chosen))) } catch {
+                store.say(ShareAnswer(action: .start, error: (error as? CallFailed)?.reason ?? "failed"))
             }
-        }
-    }
-}
-
-/// Everyone who can see you now, with a way to stop each one.
-struct SharingWithView: View {
-    @Environment(ConvoyStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetPage(title: "Sharing with \(store.grants.count)") {
-            List {
-                if !store.isSharing { Text("You're not sharing your location.").text(.body) }
-                if !store.grants.isEmpty { section("Can see you", store.grants, waiting: false) }
-                if !store.invited.isEmpty { section("Waiting for an answer", store.invited, waiting: true) }
-                if store.isSharing {
-                    Section {
-                        if store.hasHourShare { Button("Add 1 hour") { store.perform("Added 1 hour") { try await $0.extendShare() } } }
-                        Button("Stop all sharing", role: .destructive) { store.requestStop(); dismiss() }
-                    }
-                }
-            }
-        }
-    }
-
-    private func section(_ title: String, _ grants: [String: Grant], waiting: Bool) -> some View {
-        Section(title) {
-            ForEach(grants.values.sorted { $0.viewer < $1.viewer }, id: \.viewer) { g in
-                HStack {
-                    if let p = store.profiles[g.viewer] {
-                        PersonLabel(acct: g.viewer, profile: p, note: waiting ? "Sees nothing yet" : g.scope == .hour ? "Until \(Format.time(g.expiresAt))" : "This drive")
-                    }
-                    Spacer()
-                    Button("Stop") { store.perform { try await $0.stopShare(g.viewer) } }.buttonStyle(TonalButton(danger: true))
-                }
-            }
+            dismiss()
         }
     }
 }
@@ -114,40 +96,26 @@ struct PersonLabel: View {
     }
 }
 
-/// Says what's shared, with whom and how to stop, before iOS asks.
-struct LocationConsentView: View {
+/// Shown once, when sharing first starts: what happens with the phone locked, then iOS's "Always"
+/// question. Sharing works either way.
+struct KeepsGoingView: View {
     @Environment(LocationService.self) private var location
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(location.refused ? "Location is off" : "Share where you are?").text(.titleLg).foregroundStyle(Color.ink)
-            point("person.2.fill", "Only people you choose", "Nobody else sees your location, and following someone never shares it.")
-            point("clock.fill", "Only while you share", "It ends when you stop, when the time is up, or after 12 hours at most.")
-            point("iphone", "Keeps going in the background", "A share you started continues with the phone locked. iOS shows the blue location indicator the whole time.")
-            Spacer(minLength: 0)
-            if location.refused {
-                Text("Turn on location for Convoy in Settings to share.").text(.status).foregroundStyle(Color.inkMuted)
-                Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(PrimaryButton())
+        Page(title: "Sharing keeps going when your phone is locked",
+             text: "You'll see the blue arrow at the top of the screen while it's on.") {
+            if location.authorization != .authorizedAlways {
+                Text("Next, iOS asks if Convoy can always use your location, so people you share with still see you when your phone is locked.")
+                    .text(.body).foregroundStyle(Color.inkMuted)
+            }
+        } action: {
+            if location.authorization == .authorizedAlways {
+                Button("Got it") { dismiss() }.buttonStyle(PrimaryButton())
             } else {
-                Button("Continue") { location.askPermission() }.buttonStyle(PrimaryButton()).accessibilityIdentifier("allow-location")
-            }
-            Button("Not now") { dismiss() }.buttonStyle(TonalButton()).frame(maxWidth: .infinity)
-        }
-        .padding(24).padding(.top, 12)
-        .background(Color.surface)
-        .presentationDetents([.large])
-        .onChange(of: location.authorization) { _, _ in dismiss() }
-    }
-
-    private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.brand).frame(width: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).text(.title).foregroundStyle(Color.ink)
-                Text(text).text(.body).foregroundStyle(Color.inkMuted)
+                Button("Continue") { location.askAlways(); dismiss() }.buttonStyle(PrimaryButton()).accessibilityIdentifier("ask-always")
             }
         }
+        .presentationDetents([.medium, .large])
     }
 }

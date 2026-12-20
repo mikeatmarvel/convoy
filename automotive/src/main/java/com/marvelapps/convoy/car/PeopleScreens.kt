@@ -3,6 +3,7 @@ package com.marvelapps.convoy.car
 import com.marvelapps.convoy.data.ServerClock
 import androidx.core.content.ContextCompat
 import android.os.Build
+import android.content.Context
 import android.content.pm.PackageManager
 import android.Manifest
 import androidx.car.app.CarContext
@@ -33,8 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 private val CarContext.brand get() = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
 
@@ -284,8 +283,7 @@ class ProfileScreen(carContext: CarContext, private var car: ConvoyBackend.Searc
 }
 
 /**
- * Share location: choose how long (this drive or 1 hour) and who. Only people you follow who follow
- * you back are listed; each share is one direction and nobody is picked in advance.
+ * Who can see this car: one switch per person. Each share is one direction and lasts until it's stopped.
  */
 class ShareScreen(
     carContext: CarContext,
@@ -311,7 +309,7 @@ class ShareScreen(
     /**
      * A connection's switch is their place in the default audience (kept on the car). Anyone else
      * (opened from a profile, or sharing with you) has a switch for right now only: on sends an
-     * invite or shares back for this drive.
+     * invite or shares back.
      */
     private fun isOn(acct: String): Boolean {
         pending[acct]?.let { return it }
@@ -342,7 +340,8 @@ class ShareScreen(
         people.forEach { (acct, p) ->
             val note = when {
                 acct in ConvoyBackend.invited.value && pending[acct] == null -> carContext.getString(R.string.share_invited)
-                acct !in connections -> carContext.getString(R.string.share_this_drive_only)
+                acct in ConvoyBackend.grants.value -> carContext.getString(R.string.sees_you)
+                acct !in connections && acct !in ConvoyBackend.shared.value -> carContext.getString(R.string.asked_first)
                 else -> null
             }
             list.addItem(
@@ -360,22 +359,22 @@ class ShareScreen(
             .build()
     }
 
-    /** Takes effect the moment it's slid: saved as the default, and applied now if this drive is shared. */
+    /** Takes effect the moment it's slid: saved as the default, and applied now if this car is sharing. */
     private fun slide(acct: String, on: Boolean) {
         if (acct in ConvoyBackend.blocked.value) return
         val connection = acct in ConvoyBackend.connections.value
         if (connection) ShareDefaults.setIncluded(carContext, acct, on)
-        // Connections change only the default unless this drive is already shared; anyone else is live.
+        // Connections change only the default unless this car is already sharing; anyone else is live.
         if (connection && !sharing) { invalidate(); return }
         pending[acct] = on
         invalidate()
         lifecycleScope.launch {
             if (on) {
-                when (runCatching { ConvoyBackend.startShare(listOf(acct), "drive")[acct] }.getOrNull()) {
+                when (runCatching { ConvoyBackend.startShare(listOf(acct))[acct] }.getOrNull()) {
                     "active" -> { LocationShareService.start(carContext); askNotificationsOnce(carContext) }
                     "invited" -> {
                         LocationShareService.start(carContext)
-                        CarToast.makeText(carContext, R.string.invite_sent, CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, carContext.getString(R.string.waiting_for, joinNames(carContext, listOf(acct))), CarToast.LENGTH_SHORT).show()
                     }
                     "rate-limited" -> CarToast.makeText(carContext, R.string.invites_limited, CarToast.LENGTH_LONG).show()
                     else -> CarToast.makeText(carContext, R.string.share_failed, CarToast.LENGTH_LONG).show()
@@ -391,7 +390,7 @@ class ShareScreen(
 }
 
 /**
- * The notification carries the Share this drive button, so after the first share (the moment it
+ * The notification carries the Share button, so after the first share (the moment it
  * becomes useful) ask once to show notifications. Never asked again.
  */
 fun askNotificationsOnce(carContext: CarContext) {
@@ -404,7 +403,7 @@ fun askNotificationsOnce(carContext: CarContext) {
     runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
 }
 
-/** Who can see this car right now, with a switch to stop each one, and Stop all sharing. */
+/** Who can see this car right now, with a switch to stop each one, and one to stop everyone. */
 class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
@@ -418,17 +417,13 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val grants = ConvoyBackend.grants.value.values.sortedBy { ConvoyBackend.profiles.value[it.viewer]?.handle ?: it.viewer }
-        val time = DateFormat.getTimeInstance(DateFormat.SHORT)
-        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.not_sharing))
+        val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.nobody_sees_you))
         grants.forEach { g ->
             val p = ConvoyBackend.profiles.value[g.viewer]
             list.addItem(
                 Row.Builder()
                     .setTitle(listOfNotNull(p?.at, p?.driverFirst).joinToString(" · ").ifBlank { "…" })
-                    .addText(
-                        if (g.scope == "hour") carContext.getString(R.string.until_time, time.format(Date(g.expiresAt)))
-                        else carContext.getString(R.string.scope_drive)
-                    )
+                    .addText(carContext.getString(R.string.sees_you))
                     .setToggle(Toggle.Builder { on -> if (!on) stop(g.viewer) }.setChecked(true).build())
                     .build()
             )
@@ -447,7 +442,7 @@ class SharingWithScreen(carContext: CarContext) : Screen(carContext) {
             Row.Builder().setTitle(carContext.getString(R.string.stop_all)).setOnClickListener { stop(null) }.build()
         )
         return ListTemplate.Builder()
-            .setTitle(carContext.getString(R.string.sharing_with_title, grants.size))
+            .setTitle(carContext.getString(R.string.shared_with_n, grants.size))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()
@@ -548,7 +543,7 @@ class SharerDetailScreen(
         val profile = ConvoyBackend.profiles.value[owner]
 
         if (shared == null) {
-            return MessageTemplate.Builder(carContext.getString(R.string.not_sharing))
+            return MessageTemplate.Builder(carContext.getString(R.string.no_longer_sharing))
                 .setHeaderAction(Action.BACK)
                 .build()
         }
@@ -604,3 +599,17 @@ class SharerDetailScreen(
     }
 }
 
+/** "Sarah", "Sarah and Dad", "Dad, Mia and 2 more". */
+fun joinNames(ctx: Context, accts: Collection<String>): String {
+    val n = ConvoyBackend.names(accts)
+    return when (n.size) {
+        0 -> "…"
+        1 -> n[0]
+        2 -> ctx.getString(R.string.names_two, n[0], n[1])
+        else -> ctx.getString(R.string.names_more, n[0], n[1], n.size - 2)
+    }
+}
+
+/** "Sarah sees you", "Sarah and Dad see you". */
+fun sees(ctx: Context, accts: Collection<String>): String =
+    ctx.resources.getQuantityString(R.plurals.see_you, accts.size, joinNames(ctx, accts))

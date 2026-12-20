@@ -27,7 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * "Secure your @name": a QR code the driver scans with their phone, which opens a page that
+ * "Keep @name yours": a QR code the driver scans with their phone, which opens a page that
  * verifies their phone number by text message. An @name not secured within 10 minutes is
  * released (the clock pauses while sharing). Closes by itself once secured.
  */
@@ -111,7 +111,7 @@ class SecureScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
-/** "7 min left to secure it", or that the clock waits while sharing. Shared with the main screen row. */
+/** "Held for 7 more min", or that the clock waits while sharing. Shared with the main screen row. */
 fun secureTimeText(carContext: CarContext): String {
     val by = ConvoyBackend.security.value?.secureBy ?: return carContext.getString(R.string.secure_paused)
     val min = ((by - ServerClock.now()).coerceAtLeast(0) + 59_999) / 60_000

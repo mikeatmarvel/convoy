@@ -51,6 +51,8 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(PhoneSecurer.e164("1 313 555 0123"), "+13135550123")
         XCTAssertEqual(PhoneSecurer.e164("+44 7700 900123"), "+447700900123")
         XCTAssertNil(PhoneSecurer.e164("555-0123"))
+        XCTAssertEqual(PhoneSecurer.display("+12485550123"), "(248) 555-0123")
+        XCTAssertEqual(PhoneSecurer.display("+447700900123"), "+447700900123")
     }
 
     func testWhenAPositionIsSent() {
@@ -67,9 +69,14 @@ final class LogicTests: XCTestCase {
     }
 
     func testServerAnswersInPlainWords() {
-        XCTAssertEqual(Reason.answer(ShareAnswer(action: .start, active: 2, invited: 1)), "Sharing with 3")
+        let name = { (a: String) in ["s": "Sarah", "d": "Dad", "m": "Mia"][a] ?? a }
+        func say(_ a: ShareAnswer) -> String { Reason.answer(a, name: name) }
+        XCTAssertEqual(say(ShareAnswer(action: .start, active: ["s"], invited: ["m"])), "Sarah can see you now")
+        XCTAssertEqual(say(ShareAnswer(action: .start, results: ["m": "invited", "x": "unavailable"])), "Waiting for Mia to say yes")
+        XCTAssertEqual(say(ShareAnswer(action: .stop)), "You stopped sharing")
+        XCTAssertEqual(Format.names(["Dad", "Mia", "Sam", "Sarah"]), "Dad, Mia and 2 more")
         XCTAssertFalse(ShareAnswer(action: .start).succeeded, "a start that reached no one is a failure")
-        XCTAssertEqual(Reason.answer(ShareAnswer(action: .start, error: "publisher-elsewhere")), "Already sharing from another device")
+        XCTAssertEqual(say(ShareAnswer(action: .start, error: "publisher-elsewhere")), "You're already sharing from somewhere else")
         XCTAssertTrue(ShareAnswer(action: .stop).succeeded)
     }
 }
@@ -77,7 +84,7 @@ final class LogicTests: XCTestCase {
 final class CarPlayModelTests: XCTestCase {
     private func person(_ acct: String, meters: Double?, onMap: Bool = true, freshness: String = "Live") -> CarPlayModel.PersonRow {
         .init(acct: acct, title: acct, initials: "AA", hex: "#1A73E8", live: true, onMap: onMap, freshness: freshness, source: "from the car",
-              distance: meters.map { "\($0) m" }, meters: meters, lat: 1, lng: 1, until: "5 PM", seesMe: false)
+              distance: meters.map { "\($0) m" }, meters: meters, lat: 1, lng: 1, seesMe: false)
     }
 
     func testMapShowsTheTwelveNearestWithARecentPosition() {

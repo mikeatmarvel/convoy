@@ -18,7 +18,6 @@ struct CarPlayModel: Equatable {
         var title: String
         var detail: String
         var canStart: Bool
-        var canExtend: Bool
     }
 
     struct InviteRow: Equatable {
@@ -40,7 +39,6 @@ struct CarPlayModel: Equatable {
         let meters: CLLocationDistance?
         let lat: Double
         let lng: Double
-        let until: String
         let seesMe: Bool
 
         var detail: String { [distance, freshness].compactMap { $0 }.joined(separator: " · ") }
@@ -48,6 +46,8 @@ struct CarPlayModel: Equatable {
 
     /// A row that only informs: loading, no @name yet, no connection, location off.
     var message: Message?
+    /// Whose sharing this is: "@mja13 · This car".
+    var header: String?
     var share: Share?
     var invites: [InviteRow] = []
     var people: [PersonRow] = []
@@ -65,7 +65,7 @@ struct CarPlayModel: Equatable {
     /// What changes because something happened (someone started sharing, a tap was answered) and is
     /// shown at once. Distances, ages and countdowns are left out: those wait for the next refresh.
     var events: [String] {
-        [message.map { $0.title } ?? "", share.map { "\($0.state)\($0.canStart)\($0.canExtend)" } ?? ""]
+        [message.map { $0.title } ?? "", share.map { "\($0.state)\($0.canStart)\($0.detail)" } ?? ""]
             + invites.map { "i\($0.owner)" } + people.map { "p\($0.acct)\($0.title)\($0.seesMe)\($0.onMap)" }.sorted()
     }
 
@@ -90,12 +90,13 @@ struct CarPlayModel: Equatable {
         case .serverUnreachable: m.message = Message(title: "Can't reach Convoy", detail: "Trying again")
         }
         if m.message == nil, !locationAllowed {
-            m.message = Message(title: "Location is off for Convoy", detail: "You can see others but can't share this drive")
+            m.message = Message(title: "Convoy can't use your location", detail: "You can still see others")
         }
+        m.header = store.profile.map { "\($0.at) · This car" }
         m.share = share(store, locationAllowed: locationAllowed)
         m.invites = store.invites.compactMap { i in
             guard let p = store.profiles[i.owner] else { return nil }
-            return InviteRow(owner: i.owner, title: "\(p.at) wants to share with you", detail: i.scope == .hour ? "For 1 hour" : "For this drive")
+            return InviteRow(owner: i.owner, title: "\(p.at) wants to share with you", detail: "Tap to answer")
         }
         m.people = store.shared.compactMap { s in
             guard let p = store.profiles[s.owner] else { return nil }
@@ -105,7 +106,7 @@ struct CarPlayModel: Equatable {
                 hex: PinPalette.hex(acct: s.owner, chosen: p.color), live: Freshness.of(s.ts, now: store.now) == .live,
                 onMap: Freshness.of(s.ts, now: store.now) != .offline, freshness: Freshness.text(s.ts, now: store.now),
                 source: Format.sourceText(s.source), distance: meters.map { Format.distance($0) }, meters: meters,
-                lat: s.lat, lng: s.lng, until: Format.time(s.expiresAt), seesMe: store.grants[s.owner] != nil
+                lat: s.lat, lng: s.lng, seesMe: store.grants[s.owner] != nil
             )
         }.sorted { ($0.onMap ? 0 : 1, $0.meters ?? .infinity, $0.title) < ($1.onMap ? 0 : 1, $1.meters ?? .infinity, $1.title) }
         return m
@@ -113,19 +114,17 @@ struct CarPlayModel: Equatable {
 
     @MainActor
     private static func share(_ store: ConvoyStore, locationAllowed: Bool) -> Share {
-        let n = store.grants.count
         if let p = store.pending {
-            return p.action == .start
-                ? Share(state: .starting, title: "Starting to share…", detail: "", canStart: false, canExtend: false)
-                : Share(state: .stopping, title: "Stopping…", detail: "", canStart: false, canExtend: false)
+            return Share(state: p.action == .start ? .starting : .stopping, title: p.action == .start ? "Starting to share…" : "Stopping…", detail: "", canStart: false)
         }
         if store.isSharing {
-            return Share(state: .on, title: n > 0 ? "Sharing with \(n)" : "Invite sent", detail: store.shareStatus ?? "",
-                         canStart: false, canExtend: store.hasHourShare)
+            let n = store.grants.count
+            return n > 0
+                ? Share(state: .on, title: "Sharing with \(n)", detail: "\(store.names(store.grants.keys)) \(n == 1 ? "sees" : "see") you", canStart: false)
+                : Share(state: .on, title: store.waitingText, detail: "Nobody sees you yet", canStart: false)
         }
-        let who = store.audience.count
-        if who == 0 { return Share(state: .off, title: "Not sharing", detail: "No connections to share with yet", canStart: false, canExtend: false) }
-        return Share(state: .off, title: "Share my location", detail: who == 1 ? "With 1 person" : "With \(who) people",
-                     canStart: locationAllowed, canExtend: false)
+        let who = store.audience
+        if who.isEmpty { return Share(state: .off, title: "Not sharing", detail: "No one to share with yet", canStart: false) }
+        return Share(state: .off, title: "Not sharing", detail: "Share with \(store.names(who))", canStart: locationAllowed)
     }
 }

@@ -119,11 +119,11 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         }
         if let s = model.share { top.append(shareItem(s)) }
         top += model.invites.map(inviteItem)
-        var out = [CPListSection(items: fit(top))]
+        var out = [CPListSection(items: fit(top), header: model.header, sectionIndexTitle: nil)]
         if model.share != nil {
             let people = model.people.map(personItem)
             if people.isEmpty {
-                let none = CPListItem(text: "No one is sharing with you", detailText: "They appear here when they start")
+                let none = CPListItem(text: "No one is sharing with you yet", detailText: nil)
                 none.isEnabled = false
                 out.append(CPListSection(items: fit([none]), header: "Sharing with you", sectionIndexTitle: nil))
             } else {
@@ -133,6 +133,7 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         return out.filter { !$0.items.isEmpty }
     }
 
+    /// One tap shares, one tap stops. The row always names who, before and after.
     private func shareItem(_ s: CarPlayModel.Share) -> CPListItem {
         let on = s.state == .on || s.state == .stopping
         let item = CPListItem(text: s.title, detailText: s.detail, image: symbol(on ? "stop.circle.fill" : "location.circle.fill", on ? "#C5221F" : "#1A73E8"))
@@ -140,7 +141,8 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         item.handler = { [weak self] _, done in
             defer { done() }
             guard let self else { return }
-            s.state == .on ? self.offerStop(s) : self.offerStart(s)
+            self.awaitingAnswer = true
+            if s.state == .on { self.store.requestStop() } else { self.store.requestShare() }
         }
         return item
     }
@@ -149,9 +151,10 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         let item = CPListItem(text: i.title, detailText: i.detail, image: symbol("person.crop.circle.badge.questionmark", "#1A73E8"))
         item.handler = { [weak self] _, done in
             defer { done() }
-            self?.choose(title: i.title, message: "They won't see you unless you share too.", [
-                CPAlertAction(title: "Accept", style: .default) { _ in self?.run { try await $0.acceptInvite(i.owner) } },
-                CPAlertAction(title: "Decline", style: .destructive) { _ in self?.run { try await $0.declineInvite(i.owner) } },
+            guard let self else { return }
+            self.choose(title: i.title, message: "They won't see you unless you share too.", [
+                CPAlertAction(title: "See \(store.name(i.owner))", style: .default) { [weak self] _ in self?.run { try await $0.acceptInvite(i.owner) } },
+                CPAlertAction(title: "No thanks", style: .destructive) { [weak self] _ in self?.run { try await $0.declineInvite(i.owner) } },
             ])
         }
         return item
@@ -202,16 +205,16 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         // CarPlay draws the title small and the detail large, so the value is the detail.
         [CPInformationItem(title: "Straight-line distance", detail: p.distance ?? "Not known yet"),
          CPInformationItem(title: "Position \(p.source)", detail: p.freshness),
-         CPInformationItem(title: p.seesMe ? "They can see you too" : "They can't see you", detail: "Sharing until \(p.until) at the latest")]
+         CPInformationItem(title: "Your sharing", detail: p.seesMe ? "Sees you" : "Doesn't see you")]
     }
 
     private func actions(_ p: CarPlayModel.PersonRow) -> [CPTextButton] {
         var out: [CPTextButton] = []
         if p.onMap { out.append(CPTextButton(title: "Directions", textStyle: .confirm) { [weak self] _ in self?.directions(p.acct) }) }
-        if !p.seesMe, location.allowed {
-            out.append(CPTextButton(title: "Share mine", textStyle: .normal) { [weak self] _ in
-                self?.run { try await $0.startShare([p.acct], scope: .drive) }
-            })
+        if p.seesMe {
+            out.append(CPTextButton(title: "Stop sharing", textStyle: .cancel) { [weak self] _ in self?.run { try await $0.stopShare(p.acct) } })
+        } else if location.allowed {
+            out.append(CPTextButton(title: "Share", textStyle: .normal) { [weak self] _ in self?.run { try await $0.startShare([p.acct]) } })
         }
         return out
     }
@@ -222,7 +225,7 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
             detail.template.items = items(p)
             detail.template.actions = actions(p)
         } else {
-            detail.template.items = [CPInformationItem(title: nil, detail: "Sharing ended")]
+            detail.template.items = [CPInformationItem(title: nil, detail: "No longer sharing with you")]
             detail.template.actions = []
         }
     }
@@ -265,39 +268,6 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
 
     nonisolated func pointOfInterestTemplate(_ template: CPPointOfInterestTemplate, didChangeMapRegion region: MKCoordinateRegion) {
         // Everyone sharing is already on the map, whatever region shows.
-    }
-
-    // MARK: Share
-
-    /// One confirmation that says who will see the drive, then it's one tap.
-    private func offerStart(_ s: CarPlayModel.Share) {
-        let who = store.audience
-        choose(title: "Share your location", message: names(who), [
-            CPAlertAction(title: "This drive", style: .default) { [weak self] _ in
-                self?.awaitingAnswer = true
-                self?.store.requestShare()
-            },
-            CPAlertAction(title: "1 hour", style: .default) { [weak self] _ in
-                self?.run { try await $0.startShare(who, scope: .hour) }
-            },
-        ])
-    }
-
-    private func offerStop(_ s: CarPlayModel.Share) {
-        var actions = [CPAlertAction(title: "Stop sharing", style: .destructive) { [weak self] _ in
-            self?.awaitingAnswer = true
-            self?.store.requestStop()
-        }]
-        if s.canExtend {
-            actions.insert(CPAlertAction(title: "Add 1 hour", style: .default) { [weak self] _ in self?.run { try await $0.extendShare() } }, at: 0)
-        }
-        choose(title: s.title, message: s.detail, actions)
-    }
-
-    private func names(_ who: [String]) -> String {
-        let names = who.compactMap { store.profiles[$0].map { $0.driverFirst ?? $0.at } }
-        let first = names.prefix(3).joined(separator: ", ")
-        return "With " + (who.count > 3 ? "\(first) and \(who.count - 3) more" : first)
     }
 
     // MARK: Alerts

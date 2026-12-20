@@ -49,17 +49,22 @@ const callable = (fn) => onCall(async (req) => {
 
 exports.startSecure = callable((c, uid) => c.startSecure(uid));
 
-// From the web page: the caller must be signed in with a verified phone number (Firebase phone auth).
-exports.completeSecure = onCall(async (req) => {
+/** The same, for someone signed in with a verified phone number (Firebase phone auth). */
+const phoneCallable = (fn) => onCall(async (req) => {
   try {
     const uid = uidOf(req);
-    const phone = req.auth.token && req.auth.token.phone_number;
-    return await getCore().completeSecure({ uid, phone }, (req.data || {}).code);
+    return await fn(getCore(), { uid, phone: req.auth.token && req.auth.token.phone_number }, req.data || {});
   } catch (e) {
     if (e instanceof ConvoyError) throw new HttpsError(e.code, e.message, { reason: e.reason });
     throw e;
   }
 });
+
+// From the car's web page or the iPhone app.
+exports.completeSecure = phoneCallable((c, who, d) => c.completeSecure(who, d.code));
+// Getting a kept name back on a new or reinstalled phone.
+exports.findNames = phoneCallable((c, who) => c.findNames(who));
+exports.reclaimName = callable((c, uid, d) => c.reclaimName(uid, d));
 
 exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle, uid));
 exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));
@@ -99,7 +104,7 @@ exports.onProfile = onValueWritten("/profiles/{acct}", async (event) => {
   await getCore().onProfile(event.params.acct, event.data.before.val(), event.data.after.val());
 });
 
-// Expire grants, end silent or over-long drives, prune old records.
+// End shares that have an end, prune old records.
 exports.sweep = onSchedule("every 1 minutes", async () => {
   await getCore().sweep();
 });

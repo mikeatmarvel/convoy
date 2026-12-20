@@ -117,6 +117,8 @@ test("a car's own device writes its share request; no one else can, and results 
   assert.equal(canWrite("uB", "/shareRequests/A", req({ uid: "uB" })), false, "not another car");
   assert.equal(canWrite("uA", "/shareRequests/A", req({ action: "hack" })), false);
   assert.equal(canWrite("uA", "/shareRequests/A", req({ extra: 1 })), false);
+  assert.equal(canWrite("uA", "/shareRequests/A", req({ scope: "open" })), true, "on until stopped");
+  assert.equal(canWrite("uA", "/shareRequests/A", req({ scope: "hour" })), false);
   assert.equal(canRead("uA2", "/shareResults/A"), true);
   assert.equal(canRead("uB", "/shareResults/A"), false);
   assert.equal(canWrite("uA", "/shareResults/A", { id: "r1" }), false);

@@ -25,20 +25,22 @@ private val CarContext.brandColor get() = CarColor.createCustom(ConvoyTokens.BRA
 
 /**
  * Someone wants to share their location with this car. Accepting only lets this car see them;
- * sharing back is a separate tap ("Share mine").
+ * sharing back is a separate tap ("Share back").
  */
 class InviteScreen(carContext: CarContext, private val owner: String) : Screen(carContext) {
     private var accepted = false
     private var busy = false
 
     override fun onGetTemplate(): Template {
-        val handle = ConvoyBackend.profiles.value[owner]?.handle ?: ""
+        val profile = ConvoyBackend.profiles.value[owner]
+        val who = listOfNotNull(profile?.at, profile?.driverFirst).joinToString(" · ").ifBlank { "…" }
+        val name = profile?.let { it.driverFirst ?: it.at } ?: "…"
         if (busy) return MessageTemplate.Builder(carContext.getString(R.string.invite_title)).setLoading(true)
             .setTitle(carContext.getString(R.string.invite_title)).setHeaderAction(Action.BACK).build()
 
         if (accepted) {
-            return MessageTemplate.Builder(carContext.getString(R.string.accepted_text))
-                .setTitle(carContext.getString(R.string.accepted_title, handle))
+            return MessageTemplate.Builder(carContext.getString(R.string.accepted_text, name))
+                .setTitle(carContext.getString(R.string.accepted_title, name))
                 .setHeaderAction(Action.BACK)
                 .addAction(
                     Action.Builder().setTitle(carContext.getString(R.string.share_mine))
@@ -61,10 +63,8 @@ class InviteScreen(carContext: CarContext, private val owner: String) : Screen(c
                 .build()
         }
 
-        val invite = ConvoyBackend.invites.value[owner]
-        val text = carContext.getString(if (invite?.scope == "hour") R.string.invite_text_hour else R.string.invite_text_drive)
-        return MessageTemplate.Builder(text)
-            .setTitle(carContext.getString(R.string.invite_row_title, handle))
+        return MessageTemplate.Builder(carContext.getString(R.string.invite_text, who))
+            .setTitle(carContext.getString(R.string.invite_title))
             .setHeaderAction(Action.BACK)
             .addAction(
                 Action.Builder().setTitle(carContext.getString(R.string.decline))
@@ -72,7 +72,7 @@ class InviteScreen(carContext: CarContext, private val owner: String) : Screen(c
                     .build()
             )
             .addAction(
-                Action.Builder().setTitle(carContext.getString(R.string.accept))
+                Action.Builder().setTitle(carContext.getString(R.string.accept, name))
                     .setFlags(Action.FLAG_PRIMARY).setBackgroundColor(carContext.brandColor)
                     .setOnClickListener { answer(accept = true) }
                     .build()
@@ -192,7 +192,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                 val sharing = ConvoyBackend.grants.value.size + ConvoyBackend.invited.value.size
                 if (sharing > 0) addItem(
                     Row.Builder()
-                        .setTitle(carContext.getString(R.string.sharing_with_title, ConvoyBackend.grants.value.size))
+                        .setTitle(carContext.getString(R.string.shared_with_n, ConvoyBackend.grants.value.size))
                         .addText(carContext.getString(R.string.sharing_with_text))
                         .setBrowsable(true)
                         .setOnClickListener { screenManager.push(SharingWithScreen(carContext)) }

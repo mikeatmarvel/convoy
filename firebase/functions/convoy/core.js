@@ -32,8 +32,9 @@ const DAY = 24 * HOUR;
 
 const LIMITS = {
   secureMs: 10 * MINUTE,     // a new @name must be secured (phone verified) within this, or it's released
+  // Only shares started by app builds that still offer "This drive" and "1 hour" (see startShare):
   silentMs: 10 * MINUTE,     // no position for this long ends the drive
-  maxDriveMs: 12 * HOUR,     // hard cap on one sharing session
+  maxDriveMs: 12 * HOUR,     // hard cap on one drive
   hourShareMs: HOUR,
   endedGrantKeepMs: DAY,     // ended grants stay this long for "Sharing ended" messages
   endedSessionKeepMs: 7 * DAY,
@@ -61,6 +62,11 @@ const MAX_ACCOUNTS_PER_PHONE = 5;
 const PIN_COLORS = ["#1A73E8", "#D93025", "#188038", "#F29900", "#9334E6", "#12B5CB", "#E52592", "#5F6368"];
 // Owner-approved: these @names were set up before phone verification existed.
 const PRESECURED = { mmoa1: "+13137174514", angeloq: "+12489807858" };
+
+// Sharing is on until it's stopped. Every grant still carries an end time, because the apps hide a
+// share that is past its own; this one never comes (the last second of the year 9999).
+const NEVER = 253402300799000;
+const isOpen = (g) => !!g && g.scope === "open" && (g.state === "active" || g.state === "invited");
 
 class ConvoyError extends Error {
   /** @param {string} code an HttpsError code  @param {string} reason a stable reason for clients */
@@ -229,7 +235,8 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
       if (typeof req.ts !== "number" || t - req.ts > STALE_REQUEST_MS) throw new ConvoyError("failed-precondition", "stale");
       if (req.action === "start") {
         const recipients = Object.values(req.recipients || {});
-        const r = await startShare(req.uid, { recipients, scope: "drive" });
+        // Builds from before on/off sharing send no scope: they told the driver "this drive".
+        const r = await startShare(req.uid, { recipients, scope: req.scope || "drive" });
         answer.results = r.results || {};
       } else if (req.action === "stop") {
         await stopShare(req.uid, {});
@@ -253,7 +260,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   // the @name becomes free again and everything about the account is deleted.
   //
   //   accounts/{acct}  { secureBy } until secured, then { securedAt, phone }   (phone stays private)
-  //   secureCodes/{code}  { acct, expiresAt }     phones/{phoneKey}/{acct}  ts      server only
+  //   secureCodes/{code}  { acct, expiresAt }, or { phoneKey, expiresAt } to get a name back     phones/{phoneKey}/{acct}  ts      server only
 
   /** A code (and its link) for the car to show as a QR code. Reuses a live one. */
   async function startSecure(uid) {
@@ -284,19 +291,19 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
    * @param {{uid: string, phone: string|undefined}} who
    */
   async function completeSecure(who, rawCode) {
-    if (!who || !who.phone) throw new ConvoyError("unauthenticated", "phone-required", "Verify your phone number first.");
+    if (!who || !who.phone) throw new ConvoyError("unauthenticated", "phone-required", "Add your phone number first.");
     const code = String(rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!code) throw new ConvoyError("invalid-argument", "bad-code", "That code isn't valid.");
     const t = now();
     const entry = await val(`secureCodes/${code}`);
-    if (!entry || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That code has expired. Show a new one on the car.");
+    if (!entry || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That took too long. Show a new code in the car.");
     const account = await val(`accounts/${entry.acct}`);
-    if (!account) throw new ConvoyError("not-found", "released", "That @name was released. Pick it again on the car.");
+    if (!account) throw new ConvoyError("not-found", "released", "That name went back to being free. Choose it again in the car.");
     const phoneKey = phoneKeyOf(who.phone);
     if (!account.securedAt) {
       const owned = Object.keys((await val(`phones/${phoneKey}`)) || {});
       if (!owned.includes(entry.acct) && owned.length >= MAX_ACCOUNTS_PER_PHONE) {
-        throw new ConvoyError("resource-exhausted", "too-many", "This phone number already secures the most @names allowed.");
+        throw new ConvoyError("resource-exhausted", "too-many", "This number already keeps 5 names, the most it can.");
       }
       await db.ref().update({
         [`accounts/${entry.acct}/securedAt`]: t,
@@ -308,6 +315,71 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
       });
     }
     return { handle: account.handle, secured: true };
+  }
+
+  /**
+   * Getting a name back after a reinstall or on a new phone. First, whoever just verified a phone
+   * number learns which iPhone names it keeps, with a code that lets one device take one of them.
+   * A name that lives in a car stays there: the phone and the car each have their own.
+   * @param {{uid: string, phone: string|undefined}} who
+   */
+  async function findNames(who) {
+    if (!who || !who.phone) throw new ConvoyError("unauthenticated", "phone-required", "Add your phone number first.");
+    await rateLimit(who.uid, "secure");
+    const t = now();
+    const phoneKey = phoneKeyOf(who.phone);
+    const owned = Object.keys((await val(`phones/${phoneKey}`)) || {});
+    const rows = await Promise.all(owned.map(async (acct) => {
+      const [account, inCar] = await Promise.all([val(`accounts/${acct}`), livesInCar(acct)]);
+      return account && account.securedAt && !inCar ? account.handle : null;
+    }));
+    const names = rows.filter(Boolean).sort();
+    if (!names.length) {
+      // Checking a number that keeps nothing shouldn't leave a sign-in behind for it.
+      if (!owned.length && forgetPhone) { try { await forgetPhone(who.phone); } catch (e) { console.error("phone sign-in not deleted", e); } }
+      return { names };
+    }
+    for (let i = 0; i < 5; i++) {
+      const code = makeCode();
+      const tx = await db.ref(`secureCodes/${code}`).transaction((cur) => (cur ? undefined : { phoneKey, expiresAt: t + LIMITS.secureMs }));
+      if (tx.committed) return { names, code };
+    }
+    throw new ConvoyError("unavailable", "try-again", "Try again.");
+  }
+
+  const livesInCar = async (acct) =>
+    Object.values((await val(`accountDevices/${acct}`)) || {}).some((d) => d && d.kind === "aaos");
+
+  /**
+   * Then this device takes the name, people and all. The phone it was on before lets go of it, and
+   * any sharing from there stops: nobody sees the new phone until its owner shares again.
+   */
+  async function reclaimName(uid, input = {}) {
+    const t = now();
+    const code = String(input.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const entry = code && (await val(`secureCodes/${code}`));
+    if (!entry || !entry.phoneKey || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That took too long. Try again.");
+    const n = normalizeHandle(input.handle);
+    const acct = n.ok && (await val(`handles/${handleKey(n.handle)}`));
+    if (!acct || !(await val(`phones/${entry.phoneKey}/${acct}`)) || (await livesInCar(acct))) {
+      throw new ConvoyError("permission-denied", "not-yours", "That name isn't kept with this number.");
+    }
+    const device = await db.ref(`devices/${uid}`).transaction((cur) => (
+      cur && cur.acct !== acct ? undefined : { acct, kind: "iphone", linkedAt: t }));
+    if (!device.committed) throw new ConvoyError("already-exists", "has-account", "This iPhone already has a name.");
+
+    const others = Object.keys((await val(`accountDevices/${acct}`)) || {}).filter((d) => d !== uid);
+    const session = await val(`sessions/${acct}`);
+    if (session && session.publisher !== uid) await endSession(acct, "moved");
+    const updates = {
+      [`accountDevices/${acct}/${uid}`]: { kind: "iphone", linkedAt: t },
+      [`accounts/${acct}/lastActiveAt`]: t,
+      [`shareRequests/${acct}`]: null, [`shareResults/${acct}`]: null,
+      [`secureCodes/${code}`]: null,
+    };
+    for (const d of others) { updates[`devices/${d}`] = null; updates[`accountDevices/${acct}/${d}`] = null; }
+    await db.ref().update(updates);
+    return { acct, handle: n.handle };
   }
 
   /**
@@ -391,9 +463,11 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   async function releaseUnsecured() {
     const t = now();
     await applyPresecured();
-    const [accounts, sessions] = await Promise.all([val("accounts"), val("sessions")]);
+    const [accounts, sessions, codes] = await Promise.all([val("accounts"), val("sessions"), val("secureCodes")]);
     const released = [];
     const updates = {};
+    // Codes from findNames that nobody used.
+    for (const [code, c] of Object.entries(codes || {})) if (c && c.phoneKey && c.expiresAt <= t) updates[`secureCodes/${code}`] = null;
     for (const [acct, a] of Object.entries(accounts || {})) {
       if (!a || a.securedAt) continue;
       const sharing = !!(sessions && sessions[acct]);
@@ -517,14 +591,16 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   }
 
   /**
-   * Share location with chosen people for this drive or 1 hour. Each grant is one direction.
+   * Share location with chosen people until it's stopped (scope "open"). Each grant is one direction.
+   * "drive" and "hour" are what older app builds send. People who picked those were promised an end,
+   * so it's kept: an hour, or the end of the drive (10 minutes of silence, 12 hours at most).
    * A connection (both follow each other), or someone already sharing with you ("Share mine"),
    * gets the share at once. Anyone else gets an invite and sees nothing until they accept.
    */
   async function startShare(uid, input = {}) {
     const { acct: me, kind } = await accountOf(uid);
     const scope = input.scope;
-    if (scope !== "drive" && scope !== "hour") throw new ConvoyError("invalid-argument", "scope");
+    if (scope !== "open" && scope !== "drive" && scope !== "hour") throw new ConvoyError("invalid-argument", "scope");
     const recipients = [...new Set(Array.isArray(input.recipients) ? input.recipients.filter((r) => typeof r === "string" && r) : [])];
     if (!recipients.length) throw new ConvoyError("invalid-argument", "recipients", "Choose who to share with.");
     if (recipients.length > LIMITS.maxRecipients) throw new ConvoyError("invalid-argument", "too-many");
@@ -544,7 +620,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
       updates[`sessions/${me}`] = session;
     }
     const sessionEnd = session.startedAt + LIMITS.maxDriveMs;
-    const expiresAt = scope === "hour" ? Math.min(t + LIMITS.hourShareMs, sessionEnd) : sessionEnd;
+    const expiresAt = scope === "open" ? NEVER : scope === "hour" ? Math.min(t + LIMITS.hourShareMs, sessionEnd) : sessionEnd;
 
     const results = {};
     const granted = [];
@@ -681,7 +757,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   }
 
   /**
-   * Add time to this drive's 1-hour shares (an hour by default), never past the 12-hour cap on one
+   * Older app builds only: add time to this drive's 1-hour shares (an hour by default), never past the 12-hour cap on one
    * drive. "This drive" shares already last until the drive ends, so they don't change.
    */
   async function extendShare(uid, input = {}) {
@@ -748,7 +824,6 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     return { delivered };
   }
 
-  /** Runs every minute: expires grants, ends silent or over-long drives, prunes old records. */
   // ---- Search index -------------------------------------------------------------------------
   //
   // `search/{token}~{acct}` = {a, h, f, n}: a public, read-only typeahead index the apps query
@@ -803,18 +878,23 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     return true;
   }
 
+  /**
+   * Runs every minute: ends shares that have an end, prunes old records. A session with an open
+   * share in it is never ended for silence or length: a phone out of battery or a car parked for
+   * the weekend carries on where it left off.
+   */
   async function sweep() {
     await backfillSearch();
     await releaseUnsecured();
     const t = now();
     const ended = [];
     const sessions = (await val("sessions")) || {};
+    const grants = (await val("grants")) || {};
     for (const [acct, s] of Object.entries(sessions)) {
-      if (!s) continue;
+      if (!s || Object.values(grants[acct] || {}).some(isOpen)) continue;
       if (t - (s.heartbeatAt || s.startedAt) >= LIMITS.silentMs) { await endSession(acct, "silent"); ended.push(acct); }
       else if (t - s.startedAt >= LIMITS.maxDriveMs) { await endSession(acct, "cap"); ended.push(acct); }
     }
-    const grants = (await val("grants")) || {};
     const updates = {};
     const touched = new Set();
     for (const [owner, byViewer] of Object.entries(grants)) {
@@ -850,7 +930,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, deleteAccount, releaseAccount, releaseUnsecured,
+    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, reclaimName, deleteAccount, releaseAccount, releaseUnsecured,
   };
 }
 

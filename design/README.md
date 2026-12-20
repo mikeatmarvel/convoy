@@ -7,28 +7,67 @@ This system covers the Flutter app (`app/`), the AAOS car app (`automotive/`) an
 ## Principles
 
 1. **The map is the product.** Everything else is a sheet, a pill or a round button over it. If a screen can be a sheet over the map, it is.
-2. **Consent before permission.** No system location prompt appears until the ConsentSheet has said what's shared, with whom, and how to stop. Sharing is chosen per circle and can be undone at any moment.
+2. **Consent before permission.** No system location prompt appears until the ConsentSheet has said what's shared, with whom, and how to stop. Sharing is chosen person by person, stays on until you stop it, and can be stopped at any moment.
 3. **Colour means who and what state.** Purple is you, blue is people, green is a car driving, amber is a car parked, violet is a place. Nothing else on the map uses those colours.
 4. **Calm, not surveillance.** Show where people are, never a trail of where they've been. No speed alerts, no "last seen 3 days ago" shaming, no red badges on people.
 5. **Readable at arm's length.** The car screen is read while parked or glanced at by a passenger. Labels go up to `map-label-car`, touch targets stay at `touch` (48px) or bigger, and nothing animates for attention.
 
 ## Voice
 
-Plain and warm, like a family member texting, not a security product.
+Convoy is a way to see your people on the road, only when they choose to share. Tagline: **Your people, on the road.** App Store subtitle: "See your people on the road". Personality: calm, clever, warm, straightforward, like the person in the family who's good with tech and never makes you feel slow.
 
-- Sentence case everywhere: "Share my location", "Add a car".
-- Name people and places: "Sarah arrived at School", not "A member entered a geofence".
-- Say what will happen before it happens: "They will stop seeing you and any cars you added."
-- Short status lines with a middle dot: `Driving · 34 mph`, `At Home · 5 min ago`, `Parked · 2 h ago`.
-- Never use: track, monitor, spy, stalk, geofence, GPS coordinates, "member entity". Say "see where", "share", "place".
-- Errors say what to do next: "That code expired. Tap "New code" on the car."
+Full proposal, approved 2026-12-20: [Convoy brand and app language](https://claude.ai/artifact/WQUSDHtunDuqQr386rdTu5).
+
+### Three balances
+
+| Balance | Write | Never write |
+| --- | --- | --- |
+| Smart, not pompous | "Only people you pick can see you." | "Leverage granular, permission-based location controls." |
+| Family friendly, not spying | "Sarah is on the way." | "Track Sarah's location." |
+| Secure, not overreaching | "Your number keeps @mja13 yours. Nobody sees it." | "For your security, we require phone verification." |
+
+- The user is the subject: "You're sharing with 2 people", not "Location sharing is active".
+- Say what happens before it happens: "Sarah will stop seeing you."
+- One clear state at a time, in words, not only a colour.
+- No time pressure. Nothing expires, counts down or nags.
+- Sentence case, no exclamation marks, no emoji.
+- Errors say what to do next: "That code didn't work. Check the text and try again."
+
+### Naming: the vehicle, not an account
+
+- In the car (Google built-in) the @name is the car: "Name this car".
+- On iPhone the @name is this iPhone: "Name this iPhone". When it's connected with CarPlay, that name is the car on everyone's map.
+- Your own pin says **Me**. Everyone else sees "@mja13 · Michael".
+- The phone number keeps the name yours: "Keep @mja13 yours". It's never shown or searchable. One number can keep up to 5 names.
+
+### Sharing: on or off
+
+Sharing is chosen person by person and stays on until you turn it off. No "this drive", no "1 hour", no end times.
+
+| Where | Not sharing | Sharing |
+| --- | --- | --- |
+| Home card | Not sharing · Nobody can see you. | Sharing with Sarah and Dad · They see you on the map until you stop. |
+| Button | Share | Stop sharing |
+| Person row | Doesn't see you | Sees you |
+| Toast | Sarah can see you now | Sarah no longer sees you |
+| CarPlay | Not sharing | Sharing with 2 |
+
+Following never shares location; say so once, on Find people.
+
+### Words
 
 | Instead of | Write |
 | --- | --- |
-| Location tracking enabled | You're sharing with Family |
+| Account | This iPhone, this car, or @mja13 |
+| Secure your @name | Keep @mja13 yours |
+| Delete account | Delete @mja13 |
+| For this drive / For 1 hour | (nothing: sharing has no end time) |
+| Invite sent · Waiting for 1 to accept | Waiting for Sarah to say yes |
+| Location tracking enabled | You're sharing with Sarah |
 | Geofence breach | Jordan left School |
 | Invalid OTP | That code didn't work |
-| Device registration | Add a car |
+
+Never use: account, track, monitor, locate, spy, check in, device, session, verify, expire, geofence, GPS.
 
 ## Colour
 

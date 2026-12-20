@@ -444,6 +444,9 @@
         "ts": {
           ".validate": true
         },
+        "scope": {
+          ".validate": "newData.val() === 'open'"
+        },
         "$other": {
           ".validate": false
         }

@@ -33,25 +33,49 @@ final class PhoneSecurer {
         return nil
     }
 
+    /// "+12485550123" → "(248) 555-0123"; other countries as they are.
+    nonisolated static func display(_ e164: String) -> String {
+        guard e164.hasPrefix("+1"), e164.count == 12 else { return e164 }
+        let d = Array(e164.dropFirst(2))
+        return "(\(String(d[0..<3]))) \(String(d[3..<6]))-\(String(d[6...]))"
+    }
+
     func sendCode(to number: String) async throws {
         verificationID = try await PhoneAuthProvider.provider(auth: backend.auth).verifyPhoneNumber(number, uiDelegate: nil)
     }
 
+    /// Keeps this phone's name with the number the code was texted to.
     func confirm(sms: String) async throws {
-        guard let verificationID else { return }
+        try await signedIn(sms) {
+            let r = try await store.backend.call("startSecure")
+            guard r["secured"] as? Bool != true, let code = r["code"] as? String else { return }
+            _ = try await backend.call("completeSecure", ["code": code])
+        }
+    }
+
+    /// The names that number already keeps, and the code that lets this phone take one back.
+    func findNames(sms: String) async throws -> KeptNames {
+        try await signedIn(sms) {
+            let r = try await backend.call("findNames")
+            return KeptNames(names: r["names"] as? [String] ?? [], code: r["code"] as? String ?? "")
+        }
+    }
+
+    private func signedIn<T>(_ sms: String, _ work: () async throws -> T) async throws -> T {
+        guard let verificationID else { throw CallFailed(reason: "expired", message: "Ask for a new code.") }
         let credential = PhoneAuthProvider.provider(auth: backend.auth).credential(withVerificationID: verificationID, verificationCode: sms)
         _ = try await backend.auth.signIn(with: credential)
         defer { try? backend.auth.signOut() } // the number's job is done; don't stay signed in with it
-        let r = try await store.backend.call("startSecure")
-        guard r["secured"] as? Bool != true, let code = r["code"] as? String else { return }
-        _ = try await backend.call("completeSecure", ["code": code])
+        return try await work()
     }
 
     static func message(_ error: Error) -> String {
         switch (error as? CallFailed)?.reason {
         case "expired": return "That took too long. Try again."
-        case "released": return "That @name was released. Choose one again."
-        case "too-many": return "This number already secures the most @names allowed."
+        case "released": return "That name went back to being free. Choose one again."
+        case "not-yours": return "That name isn't kept with this number."
+        case "has-account": return "This iPhone already has a name."
+        case "too-many": return "This number already keeps 5 names, the most it can."
         default: break
         }
         switch AuthErrorCode(rawValue: (error as NSError).code) {
@@ -62,6 +86,11 @@ final class PhoneSecurer {
         default: return "Something went wrong. Try again."
         }
     }
+}
+
+struct KeptNames: Equatable {
+    let names: [String]
+    let code: String
 }
 
 private extension Character {

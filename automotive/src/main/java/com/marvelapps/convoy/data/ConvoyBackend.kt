@@ -29,6 +29,8 @@ import kotlinx.coroutines.tasks.await
  */
 object ConvoyBackend {
     private const val TAG = "ConvoyBackend"
+    /** Sharing that is on until stopped. The server also knows "drive" and "hour", from older versions. */
+    private const val OPEN = "open"
 
     sealed interface Account {
         data object Loading : Account
@@ -44,7 +46,8 @@ object ConvoyBackend {
         val at: String get() = "@$handle"
     }
 
-    data class Grant(val viewer: String, val scope: String, val expiresAt: Long)
+    /** Someone who sees this car, until either side stops it. */
+    data class Grant(val viewer: String)
 
     data class Session(val id: String, val publisher: String, val source: String, val startedAt: Long)
 
@@ -74,7 +77,7 @@ object ConvoyBackend {
     data class Pending(val id: String, val action: String, val at: Long)
 
     /** The server's answer to a start or stop: who it reached; or a stable error reason. */
-    data class ShareAnswer(val action: String, val active: Int, val invited: Int, val limited: Boolean, val error: String?)
+    data class ShareAnswer(val action: String, val active: List<String>, val invited: List<String>, val limited: Boolean, val error: String?)
 
     /** A failed call, with the server's stable reason ("taken", "not-connection", …) when it gave one. */
     class CallFailed(val reason: String?, message: String?) : Exception(message)
@@ -129,7 +132,7 @@ object ConvoyBackend {
     /** Invites this car sent that are waiting for an answer. Those people see nothing yet. */
     val invited: StateFlow<Map<String, Grant>> = _invited
 
-    data class Invite(val owner: String, val scope: String, val since: Long)
+    data class Invite(val owner: String, val since: Long)
 
     private val _invites = MutableStateFlow<Map<String, Invite>>(emptyMap())
     /** Invites to see someone else's location, waiting for this car's answer. */
@@ -224,7 +227,7 @@ object ConvoyBackend {
                 fun pick(state: String) = s.children.mapNotNull { g ->
                     val viewer = g.key ?: return@mapNotNull null
                     if (g.child("state").getValue(String::class.java) != state) return@mapNotNull null
-                    viewer to Grant(viewer, g.child("scope").getValue(String::class.java) ?: "drive", g.long("expiresAt"))
+                    viewer to Grant(viewer)
                 }.toMap()
                 _grants.value = pick("active")
                 _invited.value = pick("invited")
@@ -234,7 +237,7 @@ object ConvoyBackend {
                 _invites.value = s.children.mapNotNull { i ->
                     val owner = i.key ?: return@mapNotNull null
                     if (i.child("state").getValue(String::class.java) != "invited") return@mapNotNull null
-                    owner to Invite(owner, i.child("scope").getValue(String::class.java) ?: "drive", i.long("since"))
+                    owner to Invite(owner, i.long("since"))
                 }.toMap()
                 watchProfiles()
             },
@@ -249,7 +252,7 @@ object ConvoyBackend {
                     source = s.child("source").getValue(String::class.java) ?: "car",
                     startedAt = s.long("startedAt"),
                 )
-                endLeftoverSession()
+                endLeftoverDrive(acct)
                 // A share just started from this car: send where it is now rather than waiting.
                 if (isPublisher) {
                     _pending.value?.let { Perf.since("tap-${it.action}", it.id, "drive started on the server") }
@@ -273,14 +276,18 @@ object ConvoyBackend {
     }
 
     /**
-     * A new app process is a new drive: if this car was still the publisher of an earlier session
-     * (the app was killed or the car slept mid-share), end it instead of quietly resuming.
+     * Sharing stays on until it's stopped, so a share picked up after a restart carries on. The
+     * exception is one started by an earlier version of this app as "This drive": a new app process
+     * is a new drive, so that one ends here, as the driver was told it would.
      */
-    private fun endLeftoverSession() {
+    private fun endLeftoverDrive(acct: String) {
         if (checkedLeftoverSession) return
         checkedLeftoverSession = true
-        if (isPublisher) {
-            Log.i(TAG, "Ending a sharing session left over from before this start")
+        if (!isPublisher) return
+        db.getReference("grants/$acct").get().addOnSuccessListener { grants ->
+            val current = grants.children.filter { it.child("state").getValue(String::class.java) in setOf("active", "invited") }
+            if (current.isEmpty() || current.any { it.child("scope").getValue(String::class.java) == OPEN }) return@addOnSuccessListener
+            Log.i(TAG, "Ending a drive share left over from before this start")
             CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { runCatching { stopShare(null) } }
         }
     }
@@ -413,8 +420,8 @@ object ConvoyBackend {
     }
 
     /** @return each recipient's result: "active", "invited", "unavailable" or "rate-limited". */
-    suspend fun startShare(recipients: List<String>, scope: String): Map<String, String> {
-        val r = call("startShare", mapOf("recipients" to recipients, "scope" to scope))
+    suspend fun startShare(recipients: List<String>): Map<String, String> {
+        val r = call("startShare", mapOf("recipients" to recipients, "scope" to OPEN))
         @Suppress("UNCHECKED_CAST")
         return (r["results"] as? Map<String, String>) ?: emptyMap()
     }
@@ -422,13 +429,13 @@ object ConvoyBackend {
     // ---- Start / stop sharing (instant) -------------------------------------------------------
 
     /**
-     * Start sharing this drive with [recipients]. Written straight to the database over the open
+     * Start sharing with [recipients] until it's stopped. Written straight to the database over the open
      * connection: the screen flips at once, the write is queued if the car is offline, and the
      * server answers in shareResults/{acct}. No function call in the driver's way.
      */
     fun requestShare(recipients: List<String>) = request("start", recipients)
 
-    /** Stop sharing this drive, the same instant way. */
+    /** Stop sharing, the same instant way. */
     fun requestStop() = request("stop", emptyList())
 
     private fun request(action: String, recipients: List<String>) {
@@ -439,6 +446,7 @@ object ConvoyBackend {
         _pending.value = Pending(id, action, t)
         Perf.mark("tap-$action", id)
         val body = mutableMapOf<String, Any>("id" to id, "uid" to uid, "action" to action, "ts" to t)
+        if (action == "start") body["scope"] = OPEN
         if (recipients.isNotEmpty()) body["recipients"] = recipients.withIndex().associate { (i, a) -> i.toString() to a }
         db.getReference("shareRequests/$acct").setValue(body)
             .addOnSuccessListener { Perf.since("tap-$action", id, "request reached the server") }
@@ -446,7 +454,7 @@ object ConvoyBackend {
                 Log.w(TAG, "Share request refused", e)
                 Diagnostics.error("request-$action", e)
                 if (_pending.value?.id == id) _pending.value = null
-                _answers.tryEmit(ShareAnswer(action, 0, 0, false, "failed"))
+                _answers.tryEmit(ShareAnswer(action, emptyList(), emptyList(), false, "failed"))
             }
         // Online and no answer within 20 s: give the button back so the driver can try again.
         CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
@@ -454,7 +462,7 @@ object ConvoyBackend {
             val p = _pending.value
             if (p?.id == id && com.marvelapps.convoy.net.Connectivity.online.value) {
                 _pending.value = null
-                _answers.tryEmit(ShareAnswer(action, 0, 0, false, "timeout"))
+                _answers.tryEmit(ShareAnswer(action, emptyList(), emptyList(), false, "timeout"))
             }
         }
     }
@@ -464,15 +472,19 @@ object ConvoyBackend {
         val p = _pending.value ?: return
         if (p.id != id) return
         Perf.since("tap-${p.action}", id, "server answered")
-        val results = s.child("results").children.mapNotNull { it.getValue(String::class.java) }
+        val results = s.child("results").children.associate { (it.key ?: "") to it.getValue(String::class.java) }
         _pending.value = null
         _answers.tryEmit(
             ShareAnswer(
-                p.action, results.count { it == "active" }, results.count { it == "invited" },
-                results.any { it == "rate-limited" }, s.child("error").getValue(String::class.java),
+                p.action, results.filterValues { it == "active" }.keys.sorted(), results.filterValues { it == "invited" }.keys.sorted(),
+                results.containsValue("rate-limited"), s.child("error").getValue(String::class.java),
             )
         )
     }
+
+    /** "Sarah" when they gave a first name, else "@sarah"; in the same order everywhere. */
+    fun names(accts: Collection<String>): List<String> =
+        accts.mapNotNull { a -> profiles.value[a]?.let { it.driverFirst ?: it.at } }.sorted()
 
     /** A code for the car to show as a QR code; null when the @name is already secured. */
     suspend fun startSecure(): SecureCode? {
@@ -495,9 +507,6 @@ object ConvoyBackend {
     suspend fun block(acct: String) { call("block", mapOf("acct" to acct)) }
     suspend fun unblock(acct: String) { call("unblock", mapOf("acct" to acct)) }
     suspend fun report(acct: String, reason: String) { call("report", mapOf("acct" to acct, "reason" to reason)) }
-
-    /** Add an hour to this drive's 1-hour shares (never past 12 hours in one drive). */
-    suspend fun extendShare(minutes: Int = 60) { call("extendShare", mapOf("minutes" to minutes)) }
 
     /** Stop sharing with one viewer, or with everyone when [viewer] is null. */
     suspend fun stopShare(viewer: String?) {

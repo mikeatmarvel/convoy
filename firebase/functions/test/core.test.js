@@ -326,6 +326,57 @@ test("this drive ends at the 12-hour cap even while publishing", async () => {
   assert.equal((await db.dump(`feeds/${B}/${A}`)), null);
 });
 
+test("sharing stays on until it's stopped: no hour, no drive, no silence ends it", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [B], scope: "open" });
+  await publish(db, A, r.sessionId, clock.t);
+  await core.onPublish(A, (await db.dump(`publish/${A}`)));
+  for (let day = 0; day < 10; day++) { clock.t += 24 * 60 * MIN; await core.sweep(); }
+  assert.equal((await db.dump(`grants/${A}/${B}`)).state, "active", "ten silent days later it's still on");
+  assert.ok((await db.dump(`incoming/${B}/${A}`)).expiresAt > clock.t);
+  await publish(db, A, r.sessionId, clock.t, 43.1);
+  assert.equal((await core.onPublish(A, (await db.dump(`publish/${A}`)))).delivered, 1, "and carries on where it left off");
+  assert.equal((await db.dump(`feeds/${B}/${A}`)).lat, 43.1);
+
+  await core.stopShare("uA", {});
+  assert.equal((await db.dump(`sessions/${A}`)), null);
+  assert.equal((await db.dump(`feeds/${B}/${A}`)), null);
+  assert.equal((await db.dump(`grants/${A}/${B}`)).state, "revoked");
+});
+
+test("one hour promised by an older app still ends after an hour, beside a share that stays on", async () => {
+  const { core, db, clock, A, B, C } = await threeCars();
+  await core.follow("uA", C);
+  await core.startShare("uA", { recipients: [B], scope: "open" });
+  await core.startShare("uA", { recipients: [C], scope: "hour" });
+  clock.t += 61 * MIN;
+  await core.sweep();
+  assert.equal((await db.dump(`grants/${A}/${C}`)).state, "expired");
+  assert.equal((await db.dump(`grants/${A}/${B}`)).state, "active");
+});
+
+test("an open invite nobody answers lapses after a day and leaves no session behind", async () => {
+  const { core, db, clock, A, C } = await threeCars();
+  const r = await core.startShare("uA", { recipients: [C], scope: "open" });
+  assert.equal(r.results[C], "invited");
+  clock.t += 23 * 60 * MIN;
+  await core.sweep();
+  assert.ok((await db.dump(`sessions/${A}`)), "still waiting");
+  clock.t += 2 * 60 * MIN;
+  await core.sweep();
+  assert.equal((await db.dump(`grants/${A}/${C}`)).state, "expired");
+  assert.equal((await db.dump(`sessions/${A}`)), null);
+});
+
+test("a share request says open; one from an older app still means this drive", async () => {
+  const { core, db, clock, A, B } = await threeCars();
+  const ask = (id, extra) => core.onShareRequest(A, { id, uid: "uA", action: "start", ts: clock.t, recipients: { 0: B }, ...extra });
+  await ask("r1");
+  assert.equal((await db.dump(`grants/${A}/${B}`)).scope, "drive");
+  await ask("r2", { scope: "open" });
+  assert.equal((await db.dump(`grants/${A}/${B}`)).scope, "open");
+});
+
 test("positions from an old session are ignored", async () => {
   const { core, db, clock, A, B } = await threeCars();
   const r = await core.startShare("uA", { recipients: [B], scope: "drive" });
@@ -579,6 +630,70 @@ test("a phone number's sign-in is deleted only with the last @name it secures", 
   assert.deepEqual(forgotten, []);
   assert.deepEqual(await core.deleteAccount("u2"), { deleted: true }, "a failure there doesn't undo or hide the deletion");
   assert.deepEqual(forgotten, ["+13135550123"]);
+});
+
+// ---- Getting a name back ----------------------------------------------------------------------
+
+async function keptOnPhone() {
+  const t = await setup();
+  const me = { uid: "web1", phone: "+13135550123" };
+  const A = (await t.core.createAccount("old", { handle: "mja13", firstName: "Michael", kind: "iphone" })).acct;
+  await t.core.completeSecure(me, (await t.core.startSecure("old")).code);
+  const B = await car(t.core, "uB", "bobsride", "Bob");
+  await t.core.follow("old", B); await t.core.follow("uB", A);
+  return { ...t, me, A, B };
+}
+
+test("a reinstalled phone gets its name back, people and all, with the number that keeps it", async () => {
+  const { core, db, me, A, B } = await keptOnPhone();
+  await core.startShare("old", { recipients: [B], scope: "open" });
+  await assert.rejects(core.findNames({ uid: "new" }), /phone/i, "needs a checked number");
+  const found = await core.findNames(me);
+  assert.deepEqual(found.names, ["mja13"]);
+  assert.deepEqual(await core.reclaimName("new", { code: found.code, handle: "@MJA13" }), { acct: A, handle: "mja13" });
+
+  const all = (await db.ref().get()).val();
+  assert.equal(all.devices.new.acct, A);
+  assert.equal(all.devices.old, undefined, "the old phone lets go");
+  assert.deepEqual(Object.keys(all.accountDevices[A]), ["new"]);
+  assert.ok(all.follows[A][B], "its people stay");
+  assert.ok(all.accounts[A].securedAt, "still kept with the number");
+  assert.ok(!all.sessions || !all.sessions[A], "sharing from the old phone stopped");
+  assert.notEqual(all.grants[A][B].state, "active");
+  await assert.rejects(core.startShare("old", { recipients: [B], scope: "open" }), (e) => e.reason === "no-account");
+  assert.equal((await core.startShare("new", { recipients: [B], scope: "open" })).results[B], "active");
+  await assert.rejects(core.reclaimName("other", { code: found.code, handle: "mja13" }), (e) => e.reason === "expired", "a code works once");
+});
+
+test("only the number that keeps a name can take it back, on a phone with no name, within 10 minutes", async () => {
+  const { core, db, clock, me, A } = await keptOnPhone();
+  assert.deepEqual(await core.findNames({ uid: "web2", phone: "+13135559999" }), { names: [] });
+
+  // Someone else's number, with a name of its own, can't take @mja13.
+  await core.createAccount("uX", { handle: "xcar", kind: "iphone" });
+  const x = { uid: "web2", phone: "+13135559999" };
+  await core.completeSecure(x, (await core.startSecure("uX")).code);
+  const theirs = await core.findNames(x);
+  await assert.rejects(core.reclaimName("new", { code: theirs.code, handle: "mja13" }), (e) => e.reason === "not-yours");
+  // A code that keeps a name is not a code that takes one.
+  await core.createAccount("uY", { handle: "ycar", kind: "iphone" });
+  await assert.rejects(core.reclaimName("new", { code: (await core.startSecure("uY")).code, handle: "mja13" }), (e) => e.reason === "expired");
+
+  const mine = await core.findNames(me);
+  await assert.rejects(core.reclaimName("uY", { code: mine.code, handle: "mja13" }), (e) => e.reason === "has-account");
+  clock.t += 10 * MIN;
+  await assert.rejects(core.reclaimName("new", { code: mine.code, handle: "mja13" }), (e) => e.reason === "expired");
+  assert.equal((await db.ref("devices/old/acct").get()).val(), A, "nothing moved");
+  await core.releaseUnsecured();
+  assert.equal((await db.ref(`secureCodes/${mine.code}`).get()).val(), null, "unused codes are cleared");
+});
+
+test("a name that lives in a car isn't offered to a phone", async () => {
+  const { core, me } = await keptOnPhone();
+  await core.completeSecure(me, (await core.startSecure("uB")).code);
+  const found = await core.findNames(me);
+  assert.deepEqual(found.names, ["mja13"]);
+  await assert.rejects(core.reclaimName("new", { code: found.code, handle: "bobsride" }), (e) => e.reason === "not-yours");
 });
 
 // ---- Share requests (written by the car straight to the database) ----------------------------

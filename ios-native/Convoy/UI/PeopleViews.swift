@@ -20,6 +20,8 @@ private struct FindList: View {
 
     var body: some View {
         List {
+            Text("Following someone doesn't share your location. Sharing is always its own choice.")
+                .text(.status).foregroundStyle(Color.inkMuted).listRowSeparator(.hidden)
             ForEach(search.results) { p in
                 HStack {
                     NavigationLink(value: p.acct) {
@@ -87,7 +89,7 @@ struct PersonDetail: View {
                 if store.followers.contains(acct) {
                     Button("Remove follower") { store.perform("Follower removed") { try await $0.removeFollower(acct) } }
                 }
-            } footer: { Text("Following never shares anyone's location. Sharing is always its own choice.") }
+            }
             Section {
                 Button("Report") { reporting = true }
                 Button("Block", role: .destructive) { blocking = true }
@@ -95,13 +97,13 @@ struct PersonDetail: View {
         }
         .confirmationDialog("Block \(profile?.at ?? "")?", isPresented: $blocking, titleVisibility: .visible) {
             Button("Block", role: .destructive) { store.perform("Blocked") { try await $0.block(acct) }; dismiss() }
-        } message: { Text("They can't follow you or share with you, and any sharing between you stops now.") }
+        } message: { Text("They can't follow you or share with you. If you see each other now, that stops.") }
         .confirmationDialog("Report \(profile?.at ?? "")", isPresented: $reporting, titleVisibility: .visible) {
             ForEach([("Spam", "spam"), ("Harassment", "harassment"), ("Pretending to be someone", "impersonation"), ("Something else", "other")], id: \.1) { r in
                 Button(r.0) { store.perform("Thanks. We'll look into it.") { try await $0.report(acct, reason: r.1) } }
             }
         }
-        .sheet(isPresented: $asking) { LocationConsentView() }
+        .sheet(isPresented: $asking) { LocationAsk { asking = false } }
     }
 
     @ViewBuilder private func whereabouts(_ s: SharedPosition) -> some View {
@@ -115,7 +117,6 @@ struct PersonDetail: View {
             }
             LabeledContent("Position", value: "\(Freshness.text(s.ts, now: store.now)) · \(Format.sourceText(s.source))")
             if fresh != .offline, let d = store.distance(to: s) { LabeledContent("Distance", value: "\(Format.distance(d)) in a straight line") }
-            LabeledContent("Shares with you until", value: Format.time(s.expiresAt))
             if fresh != .offline {
                 Button { openURL(Directions.url(lat: s.lat, lng: s.lng)) } label: { Label("Directions in Apple Maps", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
                     .accessibilityIdentifier("directions")
@@ -124,29 +125,27 @@ struct PersonDetail: View {
     }
 
     private var sharing: some View {
-        Section {
-            if let g = store.grants[acct] {
-                LabeledContent("They can see you", value: g.scope == .hour ? "Until \(Format.time(g.expiresAt))" : "This drive")
-                Button("Stop sharing with them", role: .destructive) { store.perform("Stopped sharing with them") { try await $0.stopShare(acct) } }
+        let name = profile?.driverFirst ?? profile?.at ?? "them"
+        return Section {
+            if store.grants[acct] != nil {
+                Text("Sees you").text(.body)
+                Button("Stop sharing with \(name)", role: .destructive) { store.perform("\(name) no longer sees you") { try await $0.stopShare(acct) } }
             } else if store.invited[acct] != nil {
-                LabeledContent("Invite sent", value: "Waiting for an answer")
-                Button("Take back the invite", role: .destructive) { store.perform { try await $0.stopShare(acct) } }
+                Text("Waiting for \(name) to say yes").text(.body)
+                Button("Take back", role: .destructive) { store.perform { try await $0.stopShare(acct) } }
             } else {
-                Button("Share this drive with them") { share(.drive) }
-                Button("Share for 1 hour") { share(.hour) }
+                Text("Doesn't see you").text(.body)
+                Button("Share with \(name)", action: share).accessibilityIdentifier("share-with")
             }
         } footer: {
-            if store.grants[acct] == nil, !store.connections.contains(acct), position == nil {
-                Text("You don't follow each other, so they get an invite first. They see you only after accepting.")
+            if store.grants[acct] == nil, store.invited[acct] == nil, !store.connections.contains(acct), position == nil {
+                Text("You don't follow each other, so \(name) is asked first and sees you only after saying yes.")
             }
         }
     }
 
-    private func share(_ scope: ShareScope) {
+    private func share() {
         guard location.allowed else { asking = true; return }
-        store.perform { s in
-            let a = try await s.startShare([acct], scope: scope)
-            s.say(Reason.answer(a), error: !a.succeeded)
-        }
+        store.perform { s in s.say(try await s.startShare([acct])) }
     }
 }

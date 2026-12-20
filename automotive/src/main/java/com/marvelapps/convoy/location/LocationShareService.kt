@@ -53,7 +53,7 @@ class LocationShareService : LifecycleService(), LocationListener {
                 ConvoyBackend.uid.filterNotNull().first()
                 startUpdates()
             }
-            // Keep the notification's buttons in step with sharing: start one, or +1 hour / Stop.
+            // Keep the notification's buttons in step with sharing: Share, or Stop.
             lifecycleScope.launch {
                 combine(ConvoyBackend.grants, ConvoyBackend.blocked, com.marvelapps.convoy.net.Connectivity.status) { g, _, _ -> g }.collect {
                     getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
@@ -130,9 +130,9 @@ class LocationShareService : LifecycleService(), LocationListener {
         }
         if (grants.isEmpty()) {
             if (com.marvelapps.convoy.net.Connectivity.online.value) builder.setContentText(getString(R.string.notif_text))
-                .addAction(0, getString(R.string.notif_share_drive), ShareActions.pending(this, ShareActions.DRIVE))
+                .addAction(0, getString(R.string.share), ShareActions.pending(this, ShareActions.SHARE))
         } else {
-            if (com.marvelapps.convoy.net.Connectivity.online.value) builder.setContentText(getString(R.string.notif_sharing_drive, grants.size))
+            if (com.marvelapps.convoy.net.Connectivity.online.value) builder.setContentText(getString(R.string.shared_with_n, grants.size))
                 .addAction(0, getString(R.string.stop), ShareActions.pending(this, ShareActions.STOP))
         }
         return builder.build()

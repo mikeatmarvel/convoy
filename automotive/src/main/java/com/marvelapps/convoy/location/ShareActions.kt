@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 /**
  * Who "Share" reaches. By default everyone this car is connected to (they follow each other);
  * the driver can switch people off in Settings › Share with, and that choice is kept on the car.
- * Shares are always for this drive.
+ * Sharing stays on until it's stopped.
  */
 object ShareDefaults {
     private const val PREFS = "share"
@@ -34,7 +34,7 @@ object ShareDefaults {
         (ConvoyBackend.connections.value - excluded(ctx) - ConvoyBackend.blocked.value).toList()
 
     /**
-     * Share this drive with the default audience. Returns at once: the request goes straight to the
+     * Share with the default audience. Returns at once: the request goes straight to the
      * database (queued if offline) and the answer arrives on ConvoyBackend.answers.
      * @return false when there's nobody to share with.
      */
@@ -49,9 +49,9 @@ object ShareDefaults {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
 
-/** The buttons on Convoy's notification: "Share this drive" when not sharing, "Stop" while sharing. */
+/** The buttons on Convoy's notification: "Share" when not sharing, "Stop" while sharing. */
 object ShareActions {
-    const val DRIVE = "com.marvelapps.convoy.action.SHARE_DRIVE"
+    const val SHARE = "com.marvelapps.convoy.action.SHARE"
     const val STOP = "com.marvelapps.convoy.action.STOP"
 
     fun pending(ctx: Context, action: String): PendingIntent {
@@ -68,7 +68,7 @@ class ShareActionReceiver : BroadcastReceiver() {
         app.appScope.launch {
             try {
                 when (intent.action) {
-                    ShareActions.DRIVE -> toast(
+                    ShareActions.SHARE -> toast(
                         app,
                         when {
                             !ShareDefaults.shareNow(app) -> app.getString(R.string.share_nobody)
@@ -78,7 +78,7 @@ class ShareActionReceiver : BroadcastReceiver() {
                     )
                     ShareActions.STOP -> {
                         ConvoyBackend.requestStop()
-                        toast(app, app.getString(R.string.notif_stopped))
+                        toast(app, app.getString(R.string.sharing_stopped))
                     }
                 }
             } catch (e: Exception) {

@@ -28,7 +28,7 @@ import java.util.Calendar
 
 /**
  * First-run setup, all typed while parked (the car's keyboard only works then):
- * @name → first name → last name → the car → "Protect your @name".
+ * welcome → name this car → first name → last name → the car → "Keep @name yours".
  *
  * Each step replaces the one before it instead of stacking, so the flow stays inside the car's
  * limit on how many screens deep an app may go. Back goes to the previous step.
@@ -41,11 +41,11 @@ object Onboarding {
 
     private var draft = Draft()
 
-    enum class Step { HANDLE, FIRST, LAST, CAR }
+    enum class Step { WELCOME, HANDLE, FIRST, LAST, CAR }
 
     fun start(carContext: CarContext) {
         draft = Draft()
-        carContext.getCarService(ScreenManager::class.java).push(screenFor(carContext, Step.HANDLE))
+        carContext.getCarService(ScreenManager::class.java).push(screenFor(carContext, Step.WELCOME))
     }
 
     fun go(carContext: CarContext, step: Step) {
@@ -55,9 +55,10 @@ object Onboarding {
     }
 
     private fun screenFor(c: CarContext, step: Step): Screen = when (step) {
+        Step.WELCOME -> WelcomeScreen(c)
         Step.HANDLE -> TextStepScreen(
             c, R.string.handle_title, R.string.handle_hint, R.string.handle_rules, draft.handle,
-            back = null,
+            back = Step.WELCOME,
             live = { text -> handleStatus(c, text) },
             submit = { text ->
                 val check = runCatching { ConvoyBackend.checkHandle(text) }.getOrNull()
@@ -104,7 +105,7 @@ object Onboarding {
         ))
     }
 
-    /** "@x is available", or why it can't be used. */
+    /** "@x is free", or why it can't be used. */
     private suspend fun handleStatus(c: CarContext, text: String): String? {
         if (text.trim().removePrefix("@").length < 3) return null
         val check = runCatching { ConvoyBackend.checkHandle(text) }.getOrNull() ?: return null
@@ -182,7 +183,7 @@ object Onboarding {
                 val sm = screenManager
                 result.onSuccess {
                     sm.popToRoot()
-                    // The @name must be secured within 10 minutes: straight to the QR code.
+                    // The @name is held for 10 minutes without a phone number: straight to the QR code.
                     sm.push(SecureScreen(carContext))
                 }.onFailure { e ->
                     creating = false
@@ -200,25 +201,17 @@ object Onboarding {
         }
     }
 
-    /** Optional phone number, explained once. "Later" is always fine. */
-    class ProtectScreen(carContext: CarContext) : Screen(carContext) {
+    /** What Convoy is, in one line, before the first question. */
+    class WelcomeScreen(carContext: CarContext) : Screen(carContext) {
         override fun onGetTemplate(): Template =
-            MessageTemplate.Builder(carContext.getString(R.string.protect_text))
-                .setTitle(carContext.getString(R.string.protect_title))
+            MessageTemplate.Builder(carContext.getString(R.string.tagline))
+                .setTitle(carContext.getString(R.string.app_name))
                 .setHeaderAction(Action.BACK)
                 .addAction(
-                    Action.Builder().setTitle(carContext.getString(R.string.protect_add))
-                        .setOnClickListener {
-                            // Phone sign-in comes with the iPhone app (stage 5); nothing is pretended here.
-                            CarToast.makeText(carContext, R.string.protect_add_iphone, CarToast.LENGTH_LONG).show()
-                        }
-                        .build()
-                )
-                .addAction(
-                    Action.Builder().setTitle(carContext.getString(R.string.protect_later))
+                    Action.Builder().setTitle(carContext.getString(R.string.get_started))
                         .setFlags(Action.FLAG_PRIMARY)
                         .setBackgroundColor(CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK))
-                        .setOnClickListener { screenManager.pop() }
+                        .setOnClickListener(ParkedOnlyOnClickListener.create { go(carContext, Step.HANDLE) })
                         .build()
                 )
                 .build()
@@ -234,7 +227,7 @@ object Onboarding {
 
     /**
      * One line of typing. [submit] returns an error to show, or null when it moved on.
-     * [live] (optional) gives feedback while typing, such as "@x is available".
+     * [live] (optional) gives feedback while typing, such as "@x is free".
      *
      * Built on the search box rather than the sign-in template: the search keyboard is the one every
      * car host supports (some head units don't deliver typing to sign-in fields), and moving on is a

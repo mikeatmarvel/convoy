@@ -82,15 +82,12 @@ final class ConvoyStore {
     /// What the start/stop button shows: the tap's intent while on its way, else the server's state.
     var sharingShown: Bool { pending.map { $0.action == .start } ?? isSharing }
 
-    /// "48 min left", "This drive", "Waiting for 2 to accept"; nil when not sharing.
-    var shareStatus: String? {
-        guard isSharing else { return nil }
-        let hour = (Array(grants.values) + Array(invited.values)).filter { $0.scope == .hour }
-        if let until = hour.map(\.expiresAt).max() { return "\(Format.duration(until - now + 59_999)) left" }
-        if !grants.isEmpty { return ShareScope.drive.title }
-        return "Waiting for \(invited.count) to accept"
-    }
-    var hasHourShare: Bool { (Array(grants.values) + Array(invited.values)).contains { $0.scope == .hour } }
+    /// "Sarah" when they gave a first name, else "@sarah".
+    func name(_ acct: String) -> String { profiles[acct].map { $0.driverFirst ?? $0.at } ?? "someone" }
+    /// "Sarah and Dad", in the same order everywhere.
+    func names(_ accts: some Collection<String>) -> String { Format.names(accts.map(name).sorted()) }
+    /// "Waiting for Sarah to say yes".
+    var waitingText: String { "Waiting for \(names(invited.keys)) to say yes" }
 
     func person(_ acct: String, _ p: Profile) -> Person {
         Person(acct: acct, handle: p.handle, driverFirst: p.driverFirst, followers: p.followers,
@@ -235,8 +232,7 @@ final class ConvoyStore {
                 self.tick()
                 self.invitesRaw = (v as? [String: Any] ?? [:]).reduce(into: [:]) { out, e in
                     guard let d = e.value as? [String: Any], d["state"] as? String == "invited" else { return }
-                    out[e.key] = Invite(owner: e.key, scope: ShareScope(rawValue: d["scope"] as? String ?? "") ?? .drive,
-                                        since: d.int64("since"), expiresAt: d.int64("expiresAt"))
+                    out[e.key] = Invite(owner: e.key, since: d.int64("since"), expiresAt: d.int64("expiresAt"))
                 }
                 self.watchProfiles()
             },
@@ -285,7 +281,7 @@ final class ConvoyStore {
     private static func grants(_ v: Any?, state: String) -> [String: Grant] {
         (v as? [String: Any] ?? [:]).reduce(into: [:]) { out, e in
             guard let d = e.value as? [String: Any], d["state"] as? String == state else { return }
-            out[e.key] = Grant(viewer: e.key, scope: ShareScope(rawValue: d["scope"] as? String ?? "") ?? .drive, expiresAt: d.int64("expiresAt"))
+            out[e.key] = Grant(viewer: e.key, expiresAt: d.int64("expiresAt"))
         }
     }
 
@@ -350,6 +346,12 @@ final class ConvoyStore {
         _ = try await backend.call("createAccount", ["handle": handle, "firstName": first, "lastName": last, "kind": "iphone"])
     }
 
+    /// Takes back a name kept with a phone number (PhoneSecurer.findNames), with its people. The
+    /// listener on this phone's account then finds it.
+    func reclaim(_ handle: String, code: String) async throws {
+        _ = try await backend.call("reclaimName", ["handle": handle, "code": code])
+    }
+
     /// Deletes the account and everything about it. The listener on this phone's account then finds
     /// nothing there, which returns every screen to choosing an @name.
     func deleteAccount() async throws {
@@ -400,26 +402,28 @@ final class ConvoyStore {
 
     // MARK: Sharing
 
-    /// Share with chosen people. Someone who isn't a connection gets an invite and sees nothing
-    /// until they accept.
+    /// Share with chosen people until it's stopped. Someone who isn't a connection is asked first
+    /// and sees nothing until they say yes.
     @discardableResult
-    func startShare(_ recipients: [String], scope: ShareScope) async throws -> ShareAnswer {
-        let r = try await backend.call("startShare", ["recipients": recipients, "scope": scope.rawValue])
-        let results = (r["results"] as? [String: String] ?? [:]).values
-        return ShareAnswer(action: .start, active: results.filter { $0 == "active" }.count,
-                           invited: results.filter { $0 == "invited" }.count, limited: results.contains("rate-limited"))
+    func startShare(_ recipients: [String]) async throws -> ShareAnswer {
+        let r = try await backend.call("startShare", ["recipients": recipients, "scope": Self.openScope])
+        return ShareAnswer(action: .start, results: r["results"] as? [String: String] ?? [:])
     }
+
+    /// On until stopped. The server also knows "drive" and "hour", for older app builds.
+    private static let openScope = "open"
+
+    func say(_ a: ShareAnswer) { say(Reason.answer(a, name: name), error: !a.succeeded) }
 
     /// Stop sharing with one person, or with everyone.
     func stopShare(_ viewer: String? = nil) async throws {
         _ = try await backend.call("stopShare", viewer.map { ["viewer": $0] } ?? [:])
     }
 
-    func extendShare() async throws { _ = try await backend.call("extendShare", ["minutes": 60]) }
     func acceptInvite(_ owner: String) async throws { _ = try await backend.call("acceptInvite", ["owner": owner]) }
     func declineInvite(_ owner: String) async throws { _ = try await backend.call("declineInvite", ["owner": owner]) }
 
-    /// Share this drive with the usual audience. Written straight to the database over the open
+    /// Share with the usual audience. Written straight to the database over the open
     /// connection, so it's instant and queued while offline. False when there's no one to share with.
     @discardableResult
     func requestShare() -> Bool {
@@ -438,6 +442,7 @@ final class ConvoyStore {
         pending = PendingShare(id: id, action: action)
         if action == .stop { lastSent = nil }
         var body: [String: Any] = ["id": id, "uid": uid, "action": action.rawValue, "ts": serverNow()]
+        if action == .start { body["scope"] = Self.openScope }
         if !recipients.isEmpty {
             body["recipients"] = Dictionary(uniqueKeysWithValues: recipients.enumerated().map { ("\($0.offset)", $0.element) })
         }
@@ -455,17 +460,13 @@ final class ConvoyStore {
 
     private func onShareResult(_ value: Any?) {
         guard let d = value as? [String: Any], let id = d["id"] as? String, let p = pending, p.id == id else { return }
-        // Numeric keys come back as an array, account keys as a dictionary.
-        let results = (d["results"] as? [String: Any] ?? [:]).values.compactMap { $0 as? String }
-        finish(id, ShareAnswer(action: p.action, active: results.filter { $0 == "active" }.count,
-                               invited: results.filter { $0 == "invited" }.count,
-                               limited: results.contains("rate-limited"), error: d["error"] as? String))
+        finish(id, ShareAnswer(action: p.action, results: d["results"] as? [String: String] ?? [:], error: d["error"] as? String))
     }
 
     private func finish(_ id: String, _ answer: ShareAnswer) {
         guard pending?.id == id else { return }
         pending = nil
-        say(Reason.answer(answer), error: !answer.succeeded)
+        say(answer)
     }
 
     // MARK: Position
@@ -482,8 +483,8 @@ final class ConvoyStore {
         if Self.shouldSend(fix, after: lastSent) { publish(fix) }
     }
 
-    /// Real time while driving, quiet while parked. The heartbeat keeps the server from ending a
-    /// parked drive as silent (10 minutes).
+    /// Real time while driving, quiet while parked. The heartbeat keeps a parked phone
+    /// from looking offline to the people it shares with.
     nonisolated static func shouldSend(_ fix: CLLocation, after prev: CLLocation?) -> Bool {
         guard let prev else { return true }
         let elapsed = fix.timestamp.timeIntervalSince(prev.timestamp)

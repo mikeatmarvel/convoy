@@ -2,10 +2,10 @@
 
 A native app (Swift, SwiftUI, MapKit, Core Location) on Convoy's existing Firebase backend. It uses
 the same accounts, rules and functions as the Android Automotive app
-(`firebase/functions/convoy/core.js`) and changes nothing outside `ios-native/`.
+(`firebase/functions/convoy/core.js`). The words follow [design/README.md](../design/README.md).
 
-People pick an @name, find and follow each other, and share their location for this drive or one
-hour. CarPlay shows the people sharing with you, starts and stops your share, and hands directions
+People name their iPhone, find and follow each other, and share their location person by person until
+they stop. CarPlay shows the people sharing with you, starts and stops your share, and hands directions
 to Apple Maps. Convoy does not navigate. [docs/CARPLAY.md](docs/CARPLAY.md) covers Apple's approval.
 
 | iPhone | Dark | CarPlay |
@@ -44,9 +44,9 @@ project ID `demo-convoy`, which Firebase never connects to a real project.
 
 | Command | What it does |
 |---|---|
-| `node tools/friends.js phone-codes` | shows the text-message codes, for "Secure your @name" |
-| `node tools/friends.js secure michael` | marks the @name as secured |
-| `node tools/friends.js expire michael` | makes every share run out now |
+| `node tools/friends.js phone-codes` | shows the text-message codes, for "Keep @michael yours" and getting a name back |
+| `node tools/friends.js secure michael` | marks the @name as kept with a number |
+| `node tools/friends.js expire michael` | makes every share run out now (shares with an end, from older builds) |
 | `node tools/friends.js clear` | empties the local database (stop the app and the friends first) |
 | `xcrun simctl location booted start --speed=20 42.3314,-83.0458 42.3480,-83.0560` | drives the simulated phone |
 
@@ -68,9 +68,10 @@ xcodebuild test -project Convoy.xcodeproj -scheme "Convoy Local" -destination 'p
 ```
 
 The tests cover freshness, distances and CarPlay content. They also cover these against the real
-rules and functions: sharing, moving, stopping, stopping for one person, invites, a one-hour share
-running out and being extended, going offline and back, reading someone's location without
-permission, search, blocking, securing an @name by phone, and deleting an account.
+rules and functions: sharing, moving, stopping, stopping for one person, invites, sharing
+that stays on until it's stopped, going offline and back, reading someone's location without
+permission, search, blocking, keeping an @name with a phone number, getting it back after a
+reinstall, and deleting an account.
 
 Or let fastlane start the emulators, run the tests and stop them: `bundle exec fastlane ios test`.
 
@@ -106,15 +107,22 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
 - `Convoy/CarPlay`: `CarPlayModel` decides what the car shows, `CarPlayCoordinator` puts it on
   Apple's templates.
 
-**Background sharing.** Convoy asks only for "While Using the App". A share you started continues
-with the phone locked, with the system's location indicator on. Nothing runs in the background when
-you aren't sharing. If you force-quit the app, updates stop and the server ends the share after 10
-minutes.
+**Background sharing.** Onboarding asks for "While Using the App". A share you started continues with
+the phone locked, with the system's location indicator on. After the first share the app explains and
+asks for "Always", which lets iOS bring sharing back if it closed the app or the phone restarted.
+Nothing runs in the background when you aren't sharing. Sharing stays on until it's stopped, so
+without "Always" a closed app sends nothing and people see your last position get older.
+
+**Getting a name back.** This phone's anonymous sign-in is lost with a reinstall. A name kept with a
+phone number comes back from onboarding ("@michael is mine"): `findNames` checks the number and gives
+a one-time code, and `reclaimName` moves the name, its people included, to this install. The old
+install lets go of it and its sharing stops. Names that live in a car aren't offered to a phone.
 
 ## Known limits
 
-- **Account deletion needs a deploy.** Settings > Delete account calls the `deleteAccount` function.
-  Until that is deployed, it says the account wasn't deleted. Deploy it before releasing the app.
+- **The server goes first.** Sharing until stopped, getting a name back and deleting a name need this
+  repo's functions and database rules deployed before a build that uses them is released.
+- **Cars can't get a name back yet.** The server only moves names between iPhones.
 - **No push notifications.** The backend sends none, so an invite shows only while Convoy is running.
 - **A phone and a car are separate accounts.** The backend has no way to add an iPhone to a car's
   existing @name.

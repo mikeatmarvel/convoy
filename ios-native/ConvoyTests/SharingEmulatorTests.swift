@@ -22,7 +22,7 @@ final class SharingEmulatorTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func phone(_ first: String) async throws -> ConvoyStore {
+    private func install() async throws -> ConvoyStore {
         let id = UUID().uuidString.prefix(8).lowercased()
         let backend = Backend(config: config, name: "test-\(id)")
         try? backend.auth.signOut()
@@ -30,12 +30,28 @@ final class SharingEmulatorTests: XCTestCase {
         stores.append(s)
         s.start()
         try await wait("signed in") { s.account == .none }
-        let handle = "t\(first.lowercased())_\(id)"
+        return s
+    }
+
+    private func phone(_ first: String) async throws -> ConvoyStore {
+        let s = try await install()
+        let handle = "t\(first.lowercased())_\(UUID().uuidString.prefix(8).lowercased())"
         let check = try await s.checkHandle(handle)
         XCTAssertTrue(check.available)
         try await s.createAccount(handle: handle, first: first, last: "Private")
         try await wait("account") { s.profile?.handle == handle && s.myName.last == "Private" }
         return s
+    }
+
+    private func newNumber() -> String { "+1555\(Int.random(in: 1_000_000...9_999_999))" }
+
+    /// Asks for a code and reads the text the emulator "sent".
+    private func text(_ number: String, _ securer: PhoneSecurer) async throws -> String {
+        try await securer.sendCode(to: number)
+        let url = URL(string: "http://\(config.emulatorHost!):\(BackendConfig.authPort)/emulator/v1/projects/demo-convoy/verificationCodes")!
+        let body = try JSONSerialization.jsonObject(with: try await URLSession.shared.data(from: url).0) as? [String: Any]
+        let codes = body?["verificationCodes"] as? [[String: Any]] ?? []
+        return try XCTUnwrap(codes.last { $0["phoneNumber"] as? String == number }?["code"] as? String)
     }
 
     private func connect(_ a: ConvoyStore, _ b: ConvoyStore) async throws {
@@ -78,9 +94,9 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(al.requestShare())
         XCTAssertTrue(al.sharingShown, "the button flips on the tap")
         try await wait("Bea sees Al") { bea.shared.first?.lat == 42.33 }
-        XCTAssertEqual(al.grants[b]?.scope, .drive)
+        XCTAssertNotNil(al.grants[b])
         try await wait("answer") { al.pending == nil }
-        XCTAssertEqual(al.notice?.text, "Sharing with 1")
+        XCTAssertEqual(al.notice?.text, "Bea can see you now")
 
         // Simulated movement, as CarPlay would show it.
         bea.report(fix: fix(42.33, -83.05))
@@ -106,8 +122,8 @@ final class SharingEmulatorTests: XCTestCase {
         let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
         try await connect(al, bea); try await connect(al, cy)
         al.report(fix: fix(42.1, -83))
-        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!], scope: .hour)
-        XCTAssertEqual(answer.active, 2)
+        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!])
+        XCTAssertEqual(answer.active.count, 2)
         try await wait("both see Al") { !bea.shared.isEmpty && !cy.shared.isEmpty }
         try await al.stopShare(bea.account.acct!)
         try await wait("Bea doesn't") { bea.shared.isEmpty }
@@ -118,8 +134,8 @@ final class SharingEmulatorTests: XCTestCase {
     func testInviteNeedsAcceptingAndCanBeDeclined() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
         al.report(fix: fix(42.2, -83))
-        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!], scope: .hour)
-        XCTAssertEqual(answer.invited, 2, "not connections: they're asked first")
+        let answer = try await al.startShare([bea.account.acct!, cy.account.acct!])
+        XCTAssertEqual(answer.invited.count, 2, "not connections: they're asked first")
         try await wait("invites arrive") { bea.invites.count == 1 && cy.invites.count == 1 }
         XCTAssertTrue(bea.shared.isEmpty)
         try await wait("CarPlay lists it once Al's @name is known") { CarPlayModel.build(bea, locationAllowed: true).invites.count == 1 }
@@ -130,26 +146,22 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(cy.shared.isEmpty)
     }
 
-    func testOneHourRunsOut() async throws {
+    func testSharingStaysOnUntilStopped() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea")
         let (a, b) = (al.account.acct!, bea.account.acct!)
         try await connect(al, bea)
         al.report(fix: fix(42.3, -83))
-        try await al.startShare([b], scope: .hour)
+        try await al.startShare([b])
         try await wait("Bea sees Al") { !bea.shared.isEmpty }
-        let left = try XCTUnwrap(al.grants[b]).expiresAt - al.serverNow()
-        XCTAssertEqual(Double(left), 3_600_000, accuracy: 30_000)
-        try await al.extendShare()
-        try await wait("an hour added") { (al.grants[b]?.expiresAt ?? 0) - al.serverNow() > 7_000_000 }
+        XCTAssertGreaterThan(try XCTUnwrap(al.grants[b]).expiresAt, al.serverNow() + 10 * 365 * 86_400_000, "no end")
 
-        // The hour ends (moved along by the emulator's admin access).
-        let past = al.serverNow() - 1000
-        try await admin(["grants/\(a)/\(b)/expiresAt": past, "incoming/\(b)/\(a)/expiresAt": past, "feeds/\(b)/\(a)/expiresAt": past])
-        try await wait("both phones see it ended, before the server cleans up") { bea.shared.isEmpty && !al.isSharing }
+        // A month later (moved along by the emulator's admin access) the next position still arrives.
+        let start = al.serverNow() - 30 * 86_400_000
+        try await admin(["sessions/\(a)/startedAt": start, "grants/\(a)/\(b)/since": start])
         try await Task.sleep(for: .seconds(2.1))
         al.report(fix: fix(42.31, -83))
-        try await wait("the server ends the session on the next position") { al.session == nil }
-        XCTAssertTrue(bea.shared.isEmpty)
+        try await wait("still arriving") { bea.shared.first?.lat == 42.31 }
+        XCTAssertTrue(al.isSharing)
     }
 
     func testOfflineAndBack() async throws {
@@ -178,7 +190,7 @@ final class SharingEmulatorTests: XCTestCase {
         let al = try await phone("Al"), bea = try await phone("Bea"), eve = try await phone("Eve")
         try await connect(al, bea)
         al.report(fix: fix(42.7, -83))
-        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await al.startShare([bea.account.acct!])
         try await wait("Bea sees Al") { !bea.shared.isEmpty }
         for path in ["publish/\(al.account.acct!)", "feeds/\(bea.account.acct!)", "drivers/\(al.account.acct!)"] {
             do {
@@ -194,7 +206,7 @@ final class SharingEmulatorTests: XCTestCase {
         let a = al.account.acct!, handle = al.profile!.handle
         try await connect(al, bea)
         al.report(fix: fix(42.9, -83))
-        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await al.startShare([bea.account.acct!])
         try await wait("Bea sees Al") { !bea.shared.isEmpty }
 
         try await al.deleteAccount()
@@ -219,21 +231,46 @@ final class SharingEmulatorTests: XCTestCase {
 
         try await connect(al, bea)
         al.report(fix: fix(42.8, -83))
-        try await al.startShare([bea.account.acct!], scope: .drive)
+        try await al.startShare([bea.account.acct!])
         try await wait("Bea sees Al") { !bea.shared.isEmpty }
         try await bea.block(al.account.acct!)
         try await wait("blocking ends it") { bea.shared.isEmpty && al.session == nil && al.connections.isEmpty }
 
         XCTAssertEqual(al.security?.secured, false)
         let securer = PhoneSecurer(store: al)
-        let number = "+1555\(Int.random(in: 1_000_000...9_999_999))"
-        try await securer.sendCode(to: number)
-        let url = URL(string: "http://\(config.emulatorHost!):\(BackendConfig.authPort)/emulator/v1/projects/demo-convoy/verificationCodes")!
-        let body = try JSONSerialization.jsonObject(with: try await URLSession.shared.data(from: url).0) as? [String: Any]
-        let codes = body?["verificationCodes"] as? [[String: Any]] ?? []
-        let sms = try XCTUnwrap(codes.last { $0["phoneNumber"] as? String == number }?["code"] as? String)
+        let number = newNumber()
+        let sms = try await text(number, securer)
         try await securer.confirm(sms: sms)
         try await wait("secured") { al.security?.secured == true }
         XCTAssertNotNil(al.account.acct, "still signed in as this phone")
+    }
+
+    func testNameComesBackAfterReinstalling() async throws {
+        let old = try await phone("Al"), bea = try await phone("Bea")
+        let acct = old.account.acct!, handle = old.profile!.handle
+        try await connect(old, bea)
+        let number = newNumber()
+        let keeper = PhoneSecurer(store: old)
+        try await keeper.confirm(sms: try await text(number, keeper))
+        try await old.startShare([bea.account.acct!])
+        try await wait("sharing") { old.session != nil }
+
+        let fresh = try await install() // the same person's phone, knowing nothing
+        let taken = try await fresh.checkHandle(handle)
+        XCTAssertEqual(taken.reason, "taken")
+        let securer = PhoneSecurer(store: fresh)
+        let kept = try await securer.findNames(sms: try await text(number, securer))
+        XCTAssertEqual(kept.names, [handle])
+        try await fresh.reclaim(handle, code: kept.code)
+        try await wait("the name is back, with its people") {
+            fresh.account.acct == acct && fresh.profile?.handle == handle && fresh.connections.contains(bea.account.acct!)
+                && fresh.security?.secured == true
+        }
+        XCTAssertNil(fresh.session, "not sharing until asked to")
+        try await wait("the old install let go") { old.account == .none }
+
+        let stranger = PhoneSecurer(store: fresh)
+        let none = try await stranger.findNames(sms: try await text(newNumber(), stranger))
+        XCTAssertEqual(none.names, [])
     }
 }

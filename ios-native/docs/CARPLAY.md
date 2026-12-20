@@ -51,13 +51,13 @@ You need to be the Account Holder of the Apple Developer team.
 3. Agree to the CarPlay Entitlement Addendum and describe the app. A starting point:
 
    > Convoy helps people who are driving somewhere together stay together. In CarPlay, the driver
-   > sees a short list of the people in their group who are sharing the drive, how far away each one
-   > is and how recent that is. They can start or stop sharing their own drive with one confirmation,
+   > sees a short list of the people in their group who are sharing with them, how far away each one
+   > is and how recent that is. They can start or stop sharing where they are with one tap,
    > accept a share, or open directions to someone in Apple Maps. Convoy does not provide navigation.
-   > Sharing is always chosen by the person, limited in time, and can be stopped from the car. Account
-   > setup, finding people and settings are only on iPhone. The app uses only CarPlay templates.
+   > Sharing is always chosen person by person and can be stopped from the car with one tap. Naming the
+   > iPhone, finding people and settings are only on iPhone. The app uses only CarPlay templates.
 
-4. Attach `screenshots/carplay-people.png`, `carplay-person.png` and `carplay-share.png`.
+4. Attach `screenshots/carplay-people.png`, `carplay-person.png` and `carplay-invite.png`.
 
 ## Approved
 
@@ -76,7 +76,7 @@ because opening Convoy from the car screen launches it without Xcode.
 The screenshots here were made this way on an iOS 26.5 simulator. The CarPlay screen was switched on
 and tapped through the Simulator's private interfaces, not a documented menu, so those scripts aren't
 in the repo. Checked: opening from the car with the iPhone app closed, the list, the map, a person,
-accepting an invite, starting for this drive and for one hour, stopping, and unplugging in the middle
+accepting an invite, starting, stopping, and unplugging in the middle
 of a share.
 
 ## Needs Apple or real hardware

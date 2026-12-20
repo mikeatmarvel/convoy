@@ -35,16 +35,10 @@ struct Profile: Equatable {
     }
 }
 
-enum ShareScope: String, CaseIterable, Identifiable {
-    case drive, hour
-    var id: String { rawValue }
-    var title: String { self == .drive ? "This drive" : "1 hour" }
-}
-
-/// One person who can see (active) or was asked to see (invited) this phone.
+/// One person who can see (active) or was asked to see (invited) this phone. It stays that way
+/// until someone stops it. `expiresAt` is only for shares older app builds started with an end.
 struct Grant: Equatable {
     let viewer: String
-    let scope: ShareScope
     let expiresAt: Int64
 }
 
@@ -83,7 +77,6 @@ struct SharedPosition: Equatable, Identifiable {
 /// Someone asking this phone to accept seeing their location.
 struct Invite: Equatable, Identifiable {
     let owner: String
-    let scope: ShareScope
     let since: Int64
     let expiresAt: Int64
     var id: String { owner }
@@ -110,12 +103,24 @@ struct PendingShare: Equatable {
 
 struct ShareAnswer: Equatable {
     let action: PendingShare.Action
-    var active = 0
-    var invited = 0
+    /// Who sees this phone now, and who was asked first.
+    var active: [String] = []
+    var invited: [String] = []
     var limited = false
     var error: String?
 
-    var succeeded: Bool { error == nil && (action == .stop || active + invited > 0) }
+    init(action: PendingShare.Action, active: [String] = [], invited: [String] = [], limited: Bool = false, error: String? = nil) {
+        self.action = action; self.active = active; self.invited = invited; self.limited = limited; self.error = error
+    }
+
+    /// The server's answer per person: "active", "invited", "unavailable" or "rate-limited".
+    init(action: PendingShare.Action, results: [String: String], error: String? = nil) {
+        self.init(action: action, active: results.filter { $0.value == "active" }.keys.sorted(),
+                  invited: results.filter { $0.value == "invited" }.keys.sorted(),
+                  limited: results.values.contains("rate-limited"), error: error)
+    }
+
+    var succeeded: Bool { error == nil && (action == .stop || !(active.isEmpty && invited.isEmpty)) }
 }
 
 struct HandleCheck: Equatable {

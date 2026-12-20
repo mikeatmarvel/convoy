@@ -2,11 +2,13 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(ConvoyStore.self) private var store
+    @State private var settingUp = false
 
     var body: some View {
         Group {
-            switch store.account {
-            case .loading:
+            if settingUp || store.account == .none {
+                OnboardingView(settingUp: $settingUp)
+            } else if store.account == .loading {
                 VStack(spacing: 16) {
                     Text("Convoy").text(.display).foregroundStyle(Color.ink)
                     ProgressView()
@@ -16,9 +18,7 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.surface)
-            case .none:
-                OnboardingView()
-            case .ready:
+            } else {
                 HomeView()
             }
         }
@@ -27,7 +27,7 @@ struct RootView: View {
     }
 }
 
-/// A short message that leaves by itself: "Sharing with 3", "Invite sent…".
+/// A short message that leaves by itself: "Sarah can see you now".
 private struct NoticeBanner: View {
     @Environment(ConvoyStore.self) private var store
 

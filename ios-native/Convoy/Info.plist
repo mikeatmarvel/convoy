@@ -42,8 +42,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>So people you share with still see you when your phone is locked. Convoy sends your location only while you're sharing, and only to the people you pick.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Convoy shows where you are and, only while you're sharing, lets the people you choose see it too. A share you started keeps going when you switch apps, until it ends or you stop it.</string>
+	<string>Convoy shows you on your own map and sends your location only to people you share with. Sharing stays on until you stop it.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>PlusJakartaSans.ttf</string>

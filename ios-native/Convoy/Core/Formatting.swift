@@ -28,10 +28,14 @@ enum Freshness: Equatable {
 enum Format {
     static func sourceText(_ s: String) -> String { s == "car" ? "from the car" : "from a phone" }
 
-    /// "48 min", "1 h 48 min".
-    static func duration(_ ms: Int64) -> String {
-        let m = Int(max(0, ms) / 60_000)
-        return m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+    /// "Sarah", "Sarah and Dad", "Sarah, Dad and 2 more".
+    static func names(_ n: [String]) -> String {
+        switch n.count {
+        case 0: return "nobody"
+        case 1: return n[0]
+        case 2: return "\(n[0]) and \(n[1])"
+        default: return "\(n[0]), \(n[1]) and \(n.count - 2) more"
+        }
     }
 
     /// In the units the person's region drives in: "0.3 mi", "12 mi", "850 m". Straight-line distance.
@@ -52,10 +56,6 @@ enum Format {
         let miles = meters / 1609.344
         if miles < 0.1 { return "\(n((meters * 3.28084 / 50).rounded() * 50, 0)) ft" }
         return "\(n(miles, miles < 10 ? 1 : 0)) mi"
-    }
-
-    static func time(_ ms: Int64) -> String {
-        Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .omitted, time: .shortened)
     }
 }
 
@@ -85,17 +85,17 @@ enum Reason {
         }
     }
 
-    static func answer(_ a: ShareAnswer) -> String {
+    static func answer(_ a: ShareAnswer, name: (String) -> String) -> String {
         if a.error == nil {
-            if a.action == .stop { return "Sharing stopped" }
-            if a.active > 0 { return "Sharing with \(a.active + a.invited)" }
-            if a.invited > 0 { return "Invite sent. They see you only after accepting." }
+            if a.action == .stop { return "You stopped sharing" }
+            if !a.active.isEmpty { return "\(Format.names(a.active.map(name).sorted())) can see you now" }
+            if !a.invited.isEmpty { return "Waiting for \(Format.names(a.invited.map(name).sorted())) to say yes" }
             if a.limited { return "Too many invites today. Try again tomorrow." }
             return "Couldn't share. Try again."
         }
         switch a.error {
         case "stale": return "Didn't share: it waited too long without internet"
-        case "publisher-elsewhere": return "Already sharing from another device"
+        case "publisher-elsewhere": return "You're already sharing from somewhere else"
         default: return a.action == .stop ? "Couldn't stop. Try again." : "Couldn't share. Try again."
         }
     }
