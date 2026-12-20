@@ -55,9 +55,10 @@ platform :ios do
                "-authenticationKeyID", ENV["ASC_KEY_ID"], "-authenticationKeyIssuerID", ENV["ASC_ISSUER_ID"]].shelljoin
     build_app(
       project: PROJECT, scheme: "Convoy", configuration: "Release",
+      derived_data_path: "build/dd-release", # its own, so an open Xcode can't disturb the build
       output_directory: OUTPUT, output_name: "Convoy.ipa", export_method: "app-store",
+      # fastlane passes xcargs to the export step too.
       xcargs: "#{settings.map { |k, v| "#{k}=#{v.to_s.shellescape}" }.join(' ')} #{signing}",
-      export_xcargs: signing,
       export_options: { signingStyle: "automatic", teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id) }
     )
   end
