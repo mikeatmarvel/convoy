@@ -212,9 +212,9 @@ final class CarPlayCoordinator: NSObject, CPInterfaceControllerDelegate, CPPoint
         var out: [CPTextButton] = []
         if p.onMap { out.append(CPTextButton(title: "Directions", textStyle: .confirm) { [weak self] _ in self?.directions(p.acct) }) }
         if p.seesMe {
-            out.append(CPTextButton(title: "Stop sharing", textStyle: .cancel) { [weak self] _ in self?.run { try await $0.stopShare(p.acct) } })
+            out.append(CPTextButton(title: "Stop sharing", textStyle: .cancel) { [weak self] _ in self?.run { try await $0.stopShare(p.acct); $0.remember(p.acct, false) } })
         } else if location.allowed {
-            out.append(CPTextButton(title: "Share", textStyle: .normal) { [weak self] _ in self?.run { try await $0.startShare([p.acct]) } })
+            out.append(CPTextButton(title: "Share", textStyle: .normal) { [weak self] _ in self?.run { try await $0.startShare([p.acct]); $0.remember(p.acct, true) } })
         }
         return out
     }

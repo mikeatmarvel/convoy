@@ -91,6 +91,7 @@ final class SharingEmulatorTests: XCTestCase {
 
         al.report(fix: fix(42.33, -83.05)) // known before sharing starts, and kept on the phone
         XCTAssertTrue(bea.shared.isEmpty)
+        al.remember(b, true)
         XCTAssertTrue(al.requestShare())
         XCTAssertTrue(al.sharingShown, "the button flips on the tap")
         try await wait("Bea sees Al") { bea.shared.first?.lat == 42.33 }
@@ -150,16 +151,67 @@ final class SharingEmulatorTests: XCTestCase {
         let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
         let (b, c) = (bea.account.acct!, cy.account.acct!)
         try await connect(al, bea)
-        XCTAssertFalse(al.canShareAgain, "the first time asks who")
-        al.remember(b, true)
-        XCTAssertTrue(al.canShareAgain)
         try await connect(al, cy)
-        XCTAssertFalse(al.canShareAgain, "Cy was never picked")
-        al.remember(c, false)
-        XCTAssertTrue(al.canShareAgain)
-        al.requestShare()
+        XCTAssertEqual(al.audience, [], "nobody was picked on this phone")
+        al.remember(b, true)
+        XCTAssertTrue(al.requestShare())
         try await wait("Bea only") { al.grants[b] != nil && al.pending == nil }
         XCTAssertNil(al.grants[c])
+    }
+
+    /// Add, approve, share, pause, share again: the whole flow behind + and the Share button.
+    func testAddApproveShareAndPause() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await al.connect(b)
+        try await wait("asked") { bea.requests == [a] && al.waiting(b) && al.people == [b] }
+        XCTAssertNil(al.session, "adding someone shares nothing")
+
+        al.requestShare()
+        try await wait("still asking") { al.invited[b] != nil && al.pending == nil }
+        al.report(fix: fix(42.33, -83.04))
+        XCTAssertTrue(bea.shared.isEmpty, "nothing to see before the yes")
+        XCTAssertEqual(bea.requests, [a], "one request, not two")
+
+        try await bea.connect(a)
+        try await wait("Bea sees Al") { bea.shared.first?.owner == a && al.grants[b] != nil }
+        try await wait("no request left") { bea.requests.isEmpty && bea.people == [a] && !al.waiting(b) }
+        XCTAssertNil(bea.session, "approving while paused shares nothing")
+
+        bea.requestShare()
+        try await wait("Al's grant") { bea.grants[a] != nil && bea.pending == nil }
+        al.requestStop()
+        try await wait("paused") { bea.shared.isEmpty && al.grants.isEmpty && al.pending == nil }
+        al.requestShare()
+        try await wait("on again, same people") { al.grants[b] != nil && al.pending == nil }
+
+        try await al.remove(b)
+        try await wait("apart") { al.grants.isEmpty && al.following.isEmpty && al.followers.isEmpty && al.audience.isEmpty && bea.following.isEmpty }
+    }
+
+    func testDeclinedRequestIsNotAskedAgain() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await al.connect(b)
+        al.requestShare()
+        try await wait("asked") { bea.invites.count == 1 && bea.followers == [a] }
+        try await bea.decline(a)
+        try await wait("gone on both sides") { bea.requests.isEmpty && al.people.isEmpty && al.audience.isEmpty && !al.isSharing }
+        XCTAssertTrue(bea.grants.isEmpty)
+    }
+
+    func testApprovingWhileSharingShowsYouAtOnce() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
+        let (a, b, c) = (al.account.acct!, bea.account.acct!, cy.account.acct!)
+        try await connect(al, bea)
+        al.remember(b, true)
+        al.requestShare()
+        try await wait("sharing") { al.grants[b] != nil && al.pending == nil }
+        try await cy.connect(a)
+        try await wait("asked") { al.requests == [c] }
+        XCTAssertNil(al.grants[c])
+        try await al.connect(c)
+        try await wait("Cy sees Al") { al.grants[c] != nil && al.requests.isEmpty }
     }
 
     func testSharingStaysOnUntilStopped() async throws {
@@ -185,6 +237,7 @@ final class SharingEmulatorTests: XCTestCase {
         try await connect(al, bea)
         al.report(fix: fix(42.5, -83))
 
+        al.remember(bea.account.acct!, true)
         al.backend.db.goOffline() // a tap in a dead zone waits for the connection
         XCTAssertTrue(al.requestShare())
         try await Task.sleep(for: .seconds(1))

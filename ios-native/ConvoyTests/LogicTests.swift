@@ -73,7 +73,7 @@ final class LogicTests: XCTestCase {
         func say(_ a: ShareAnswer) -> String { Reason.answer(a, name: name) }
         XCTAssertEqual(say(ShareAnswer(action: .start, active: ["s"], invited: ["m"])), "Sarah can see you now")
         XCTAssertEqual(say(ShareAnswer(action: .start, results: ["m": "invited", "x": "unavailable"])), "Waiting for Mia to say yes")
-        XCTAssertEqual(say(ShareAnswer(action: .stop)), "You stopped sharing")
+        XCTAssertEqual(say(ShareAnswer(action: .stop)), "Paused. Nobody can see you now.")
         XCTAssertEqual(Format.names(["Dad", "Mia", "Sam", "Sarah"]), "Dad, Mia and 2 more")
         XCTAssertFalse(ShareAnswer(action: .start).succeeded, "a start that reached no one is a failure")
         XCTAssertEqual(say(ShareAnswer(action: .start, error: "publisher-elsewhere")), "You're already sharing from somewhere else")

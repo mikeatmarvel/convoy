@@ -4,8 +4,7 @@ A native app (Swift, SwiftUI, MapKit, Core Location) on Convoy's existing Fireba
 the same accounts, rules and functions as the Android Automotive app
 (`firebase/functions/convoy/core.js`). The words follow [design/README.md](../design/README.md).
 
-People name their iPhone, find and follow each other, and share their location person by person until
-they stop. CarPlay shows the people sharing with you, starts and stops your share, and hands directions
+People name their iPhone, add each other, and share their location person by person until they pause. CarPlay shows the people sharing with you, starts and stops your share, and hands directions
 to Apple Maps. Convoy does not navigate. [docs/CARPLAY.md](docs/CARPLAY.md) covers Apple's approval.
 
 | iPhone | Dark | CarPlay |
@@ -107,9 +106,17 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
 - `Convoy/CarPlay`: `CarPlayModel` decides what the car shows, `CarPlayCoordinator` puts it on
   Apple's templates.
 
-**One-tap share.** ▶ on the map shares again with the people you picked last time and turns into ■.
-The first time, or when a new connection was never picked, it opens "Who can see you?" first, so
-nobody is included by surprise. The number beside ■ is how many people see you; tap it for the list.
+**Home.** The map fills the screen. Over it are settings, where you are, Share and +. One line appears
+at the top only when something needs you: a request, no internet, location off, a name not kept yet.
+
+**Share and pause.** One button. ▶ Share reaches everyone switched on under "Sees you", and ⏸ pauses
+for all of them. With nobody switched on it opens People, so nobody is ever included by surprise.
+
+**People, behind +.** Requests to approve, your people with a "Sees you" switch each, and search to
+add someone. Add and Approve are the same step from either side (`ConvoyStore.connect`): follow,
+answer a waiting share offer, switch them on. On the server that's still `follow`, `acceptInvite`
+and `startShare`, so the car app and older builds work with it. "No thanks" also removes their
+follow, so the next Share doesn't ask again.
 
 **Background sharing.** Onboarding asks for "While Using the App". A share you started continues with
 the phone locked, with the system's location indicator on. After the first share the app explains and

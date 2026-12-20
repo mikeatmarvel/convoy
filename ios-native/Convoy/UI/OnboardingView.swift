@@ -56,8 +56,8 @@ struct OnboardingView: View {
     private var how: some View {
         Page(title: "How Convoy works") {
             row("iphone", "Name this iPhone", "People find you by your @name.")
-            row("person.2.fill", "Share with who you pick", "They see you on the map. Nobody else does.")
-            row("hand.raised.fill", "Stop with one tap", "Sharing stays on until you turn it off.")
+            row("person.2.fill", "Add your people", "Once they say yes, you can see each other on the map.")
+            row("playpause.fill", "Share and pause with one tap", "Nobody sees you while you're paused.")
         } action: {
             Button("Continue") { step = .handle }.buttonStyle(PrimaryButton()).accessibilityIdentifier("how-continue")
         }

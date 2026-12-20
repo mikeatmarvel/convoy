@@ -46,14 +46,14 @@ Sharing is chosen person by person and stays on until you turn it off. No "this 
 
 | Where | Not sharing | Sharing |
 | --- | --- | --- |
-| Home, under your name | Not sharing | Sharing with Sarah, or Sharing with 2 |
-| Map button, iPhone and car | ▶ | ■, and on iPhone the number of people who see you |
-| Button with words | Share | Stop sharing |
-| Person row | Doesn't see you | Sees you |
+| iPhone map button | ▶ Share | ⏸ Sharing with 2 (a tap pauses) |
+| Car map button | ▶ | ■ |
+| Button with words, car and CarPlay | Share | Stop sharing |
+| Person on iPhone | "Sees you" switch off | "Sees you" switch on |
 | Toast | Sarah can see you now | Sarah no longer sees you |
 | CarPlay | Not sharing | Sharing with 2 |
 
-Following never shares location; say so once, on Find people.
+On iPhone, people **add** and **approve** each other; never "follow", "invite" or "share back". Adding someone never shares location by itself: they see you only while you're sharing.
 
 ### Words
 
@@ -105,7 +105,8 @@ There's no logo mark yet. Until there is, the wordmark is "Convoy" in Plus Jakar
 
 ## Layout recipes
 
-- **Phone home:** full-bleed Apple Maps on iPhone. Top row: settings · CircleSwitcher · activity. SharingBanner under it when needed. People sheet docked at 36% height (min 14%, max 85%), with People then Cars. Fit-everyone button above the sheet on the right.
+- **Native iPhone home (`ios-native/`):** full-bleed Apple Maps, no bottom sheet. Settings top left; one alert pill at the top only when something needs you; at the bottom where you are, Share/pause in the middle and + (People) on the right, with a count when requests wait.
+- **Phone home (Flutter):** full-bleed Apple Maps on iPhone. Top row: settings · CircleSwitcher · activity. SharingBanner under it when needed. People sheet docked at 36% height (min 14%, max 85%), with People then Cars. Fit-everyone button above the sheet on the right.
 - **Car home:** the Car App Library MapWithContentTemplate. The vehicle list (this car first, then cars, then people) is on the left. The MapLibre map fills the rest. The only top action is +, and the map action strip holds pan, zoom in, zoom out and fit.
 - **Add car (car screen):** PaneTemplate with the QR as the large image, "Scan with your phone camera", then "Or open {host}/c" with the PairingCode.
 - **Web:** the same Flutter UI over a MapLibre map (OpenFreeMap). Right-click or long-press adds a place. The ConsentSheet adds that sharing runs only while the tab is open. Android phone support is deferred.

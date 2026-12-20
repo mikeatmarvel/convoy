@@ -104,30 +104,82 @@ final class ConvoyStore {
         return [p?.at, first ?? p?.driverFirst].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? "…"
     }
 
+    // MARK: People
+
+    /// People who added this phone, or offer to share with it, and wait for an answer. Newest offers first.
+    var requests: [String] {
+        let offers = invites.map(\.owner)
+        return offers + followers.subtracting(following).subtracting(blocked).subtracting(offers).sorted { handle($0) < handle($1) }
+    }
+
+    /// Everyone you added or approved, or who shares with you or sees you. On the map first, then by name.
+    var people: [String] {
+        let here = Set(visible.map(\.owner))
+        return following.union(shared.map(\.owner)).union(grants.keys).union(invited.keys)
+            .subtracting(blocked).subtracting(requests)
+            .sorted { (here.contains($0) ? 0 : 1, name($0).lowercased(), $0) < (here.contains($1) ? 0 : 1, name($1).lowercased(), $1) }
+    }
+
+    private func handle(_ acct: String) -> String { profiles[acct]?.handle ?? "" }
+
+    /// Added, and hasn't said yes.
+    func waiting(_ acct: String) -> Bool {
+        !followers.contains(acct) && grants[acct] == nil && (following.contains(acct) || invited[acct] != nil)
+            && !shared.contains { $0.owner == acct }
+    }
+
+    /// One line on where someone is: "1.5 mi · Live", "Not sharing", "Waiting for a yes".
+    func whereabouts(_ acct: String) -> String {
+        if waiting(acct) { return "Waiting for a yes" }
+        guard let s = shared.first(where: { $0.owner == acct }) else { return "Not sharing now" }
+        let far = Freshness.of(s.ts, now: now) == .offline ? nil : distance(to: s).map { Format.distance($0) }
+        return [far, Freshness.text(s.ts, now: now)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Add someone or say yes to them: the same step from either side. They're asked unless they
+    /// asked first. They're switched on for sharing, and see this phone now only if it's sharing.
+    func connect(_ acct: String) async throws {
+        let asked = followers.contains(acct)
+        if invitesRaw[acct] != nil {
+            // An offer that ended in the meantime doesn't matter if they also added this phone.
+            do { try await acceptInvite(acct) } catch { if !asked { throw error } }
+        }
+        try await setFollowing(acct, true)
+        remember(acct, true)
+        if isSharing { say(try await startShare([acct])) }
+        else { say(asked || shared.contains { $0.owner == acct } ? "\(name(acct)) is one of your people now" : "Waiting for \(name(acct)) to say yes") }
+    }
+
+    /// No to a request. They can ask again, and nothing tells them.
+    func decline(_ acct: String) async throws {
+        if invitesRaw[acct] != nil { try await declineInvite(acct) }
+        if followers.contains(acct) { try await removeFollower(acct) }
+    }
+
+    /// Ends the connection both ways. Someone sharing with this phone stays visible until they stop.
+    func remove(_ acct: String) async throws {
+        remember(acct, false)
+        if grants[acct] != nil || invited[acct] != nil { try await stopShare(acct) }
+        if following.contains(acct) { try await setFollowing(acct, false) }
+        if followers.contains(acct) { try await removeFollower(acct) }
+    }
+
     // MARK: Who Share reaches
 
-    private(set) var excluded: Set<String> = []
+    /// Everyone switched on under "Sees you". Nobody is in it without having been added, approved
+    /// or switched on from this phone.
+    private(set) var chosen: Set<String> = []
 
-    /// Everyone one-tap Share reaches: every connection, minus anyone switched off in Settings.
-    var audience: [String] { connections.subtracting(excluded).subtracting(blocked).sorted() }
+    /// Who Share reaches, here and in CarPlay. Someone who hasn't said yes is asked, and sees nothing until then.
+    var audience: [String] { chosen.intersection(following.union(shared.map(\.owner))).subtracting(blocked).sorted() }
 
-    func setIncluded(_ acct: String, _ on: Bool) {
-        if on { excluded.remove(acct) } else { excluded.insert(acct) }
-        if let me = account.acct { defaults.set(Array(excluded), forKey: "excluded.\(me)") }
-    }
-
-    /// Everyone this phone has chosen to share with, kept so the one-tap button can share again
-    /// without ever including someone who wasn't picked.
-    private(set) var chosenBefore: Set<String> = []
-    var canShareAgain: Bool { !audience.isEmpty && chosenBefore.isSuperset(of: audience) }
-
-    /// The switches in "Who can see you?" are the choice from now on, here and in CarPlay.
     func remember(_ acct: String, _ on: Bool) {
-        setIncluded(acct, on)
-        guard on, let me = account.acct else { return }
-        chosenBefore.insert(acct)
-        defaults.set(Array(chosenBefore), forKey: "chosen.\(me)")
+        if on { chosen.insert(acct) } else { chosen.remove(acct) }
+        if let me = account.acct { defaults.set(Array(chosen), forKey: "chosen.\(me)") }
     }
+
+    /// The switch beside someone: who sees this phone while sharing, who will when it isn't.
+    func seesMe(_ acct: String) -> Bool { isSharing ? grants[acct] != nil || invited[acct] != nil : chosen.contains(acct) }
 
     // MARK: Plumbing
 
@@ -215,8 +267,13 @@ final class ConvoyStore {
         pending = nil; lastSent = nil
         guard let acct else { account = .none; return }
         account = .ready(acct: acct)
-        excluded = Set(defaults.stringArray(forKey: "excluded.\(acct)") ?? [])
-        chosenBefore = Set(defaults.stringArray(forKey: "chosen.\(acct)") ?? [])
+        chosen = Set(defaults.stringArray(forKey: "chosen.\(acct)") ?? [])
+        // Builds up to 5 kept who was switched off in a list of its own.
+        if let off = defaults.stringArray(forKey: "excluded.\(acct)") {
+            chosen.subtract(off)
+            defaults.set(Array(chosen), forKey: "chosen.\(acct)")
+            defaults.removeObject(forKey: "excluded.\(acct)")
+        }
 
         accountSubs = [
             listen("profiles/\(acct)") { [weak self] in self?.profile = Profile($0) },
@@ -371,7 +428,7 @@ final class ConvoyStore {
     func deleteAccount() async throws {
         let acct = account.acct
         _ = try await backend.call("deleteAccount")
-        if let acct { ["excluded", "chosen"].forEach { defaults.removeObject(forKey: "\($0).\(acct)") } }
+        if let acct { defaults.removeObject(forKey: "chosen.\(acct)") }
     }
 
     func setName(first: String, last: String) async throws {

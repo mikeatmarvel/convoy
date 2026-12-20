@@ -1,10 +1,11 @@
 import MapKit
 import SwiftUI
 
-/// The map is the product: everyone sharing with you, and you, with the list on a panel over it.
+/// The map is the product, edge to edge. Over it: settings, one line when something needs you, and
+/// at the bottom where you are, Share, and + for people.
 struct HomeView: View {
     enum Sheet: Identifiable {
-        case find, settings, share, secure, location, keepsGoing
+        case people, choose, settings, secure, location, keepsGoing
         case person(String)
         var id: String { if case .person(let a) = self { return a } else { return "\(self)" } }
     }
@@ -13,53 +14,43 @@ struct HomeView: View {
     @Environment(LocationService.self) private var location
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
+    /// The map shows this phone up close; the button next goes back to everyone.
+    @State private var close = false
     @State private var sheet: Sheet?
-    @State private var tall = false
-    /// How tall the panel's content is: the panel never takes more of the map than it needs.
-    @State private var content: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// What to do once location is allowed: the share that was tapped.
     @State private var afterPermission: (() -> Void)?
+    /// Sharing to start once the sheet that led to it is gone.
+    @State private var afterSheet: (() -> Void)?
     @AppStorage("explainedKeepsGoing") private var explainedKeepsGoing = false
 
     var body: some View {
-        GeometryReader { geo in
-            // Folded, the panel is one line, plus anything that needs an answer.
-            let most = geo.size.height * (tall ? 0.78 : typeSize.isAccessibilitySize ? 0.42 : 0.36)
-            let panel = min(most, PeoplePanel.handle + content + geo.safeAreaInsets.bottom)
-            ZStack(alignment: .bottom) {
-                map(bottomInset: panel)
-                PeoplePanel(sheet: $sheet, tall: $tall, content: $content, bottom: geo.safeAreaInsets.bottom, shareBack: shareBack, focus: focus)
-                    .frame(height: panel)
-                mapButtons.padding(.trailing, 12).padding(.bottom, panel + 12)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+        map
+            .overlay(alignment: .top) { top }
+            .overlay(alignment: .bottom) { controls }
+            .sheet(item: $sheet, onDismiss: { let next = afterSheet; afterSheet = nil; next?() }) { s in
+                switch s {
+                case .people: PeopleView()
+                case .choose: PeopleView(start: { afterSheet = share })
+                case .settings: SettingsView()
+                case .secure: SheetPage(title: "") { KeepNameView { sheet = nil } }
+                case .location: LocationAsk { sheet = nil }.onDisappear { if location.allowed { afterPermission?() }; afterPermission = nil }
+                case .keepsGoing: KeepsGoingView()
+                case .person(let acct): PersonView(acct: acct)
+                }
             }
-            .overlay(alignment: .top) { header }
-        }
-        .ignoresSafeArea(edges: .bottom)
-        .animation(.snappy, value: tall)
-        .animation(.snappy, value: content)
-        .sheet(item: $sheet) { s in
-            switch s {
-            case .find: FindView()
-            case .settings: SettingsView()
-            case .share: ShareView()
-            case .secure: SheetPage(title: "") { KeepNameView { sheet = nil } }
-            case .location: LocationAsk { sheet = nil }.onDisappear { if location.allowed { afterPermission?() }; afterPermission = nil }
-            case .keepsGoing: KeepsGoingView()
-            case .person(let acct): PersonView(acct: acct)
+            .onChange(of: store.visible.map(\.owner).sorted()) { old, new in
+                // Never moves a map that's being looked at; someone just approved behind a sheet is brought into view.
+                if !framed || (sheet != nil && !Set(new).isSubset(of: old)) { fit() }
             }
-        }
-        .onChange(of: store.visible.map(\.owner).sorted()) { _, _ in if !framed { fit() } }
-        .onChange(of: sheet == nil && store.isPublisher) { _, on in
-            if on, !explainedKeepsGoing { explainedKeepsGoing = true; sheet = .keepsGoing }
-        }
-        .onChange(of: store.localFix != nil, initial: true) { _, has in if has, !framed { fit() } }
+            .onChange(of: sheet == nil && store.isPublisher) { _, on in
+                if on, !explainedKeepsGoing { explainedKeepsGoing = true; sheet = .keepsGoing }
+            }
+            .onChange(of: store.localFix != nil, initial: true) { _, has in if has, !framed { fit() } }
     }
 
     // MARK: Map
 
-    private func map(bottomInset: CGFloat) -> some View {
+    private var map: some View {
         Map(position: $camera) {
             if let me = store.localFix {
                 Annotation("Me", coordinate: me.coordinate) {
@@ -78,64 +69,99 @@ struct HomeView: View {
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .mapControls { }
-        .safeAreaPadding(.bottom, bottomInset)
+        .safeAreaPadding(.bottom, 76)
         .safeAreaPadding(.top, 64)
     }
 
-    private var header: some View {
+    // MARK: Over the map
+
+    private var top: some View {
         HStack(spacing: 10) {
             roundButton("gearshape.fill", "Settings") { sheet = .settings }
             Spacer(minLength: 0)
-            Button(action: choose) {
-                VStack(spacing: 0) {
-                    Text([store.profile?.at, store.profile?.driverFirst].compactMap { $0 }.joined(separator: " · "))
-                        .text(.label).foregroundStyle(Color.ink)
-                    Text(status).text(.status).foregroundStyle(store.sharingShown ? Color.success : Color.inkMuted)
+            if let a = alert {
+                Button { if let s = a.opens { sheet = s } } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: a.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(a.tint)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(a.title).text(.label).foregroundStyle(Color.ink)
+                            if let d = a.detail { Text(d).text(.status).foregroundStyle(Color.inkMuted) }
+                        }
+                        if a.opens != nil { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.inkMuted) }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .padding(.horizontal, 16).frame(height: 52)
+                    .floating(Capsule())
                 }
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.horizontal, 18).frame(height: 52)
-                .floating(Capsule())
+                .buttonStyle(.plain).disabled(a.opens == nil).accessibilityIdentifier("alert")
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 1, height: 48)
             }
-            .buttonStyle(.plain).accessibilityHint("Shows who can see you").accessibilityIdentifier("me")
-            Spacer(minLength: 0)
-            roundButton("magnifyingglass", "Find people") { sheet = .find }
         }
         .padding(.horizontal, 12).padding(.top, 4)
+        .animation(.snappy, value: alert?.title)
     }
 
-    private var mapButtons: some View {
-        VStack(alignment: .trailing, spacing: 10) {
-            if store.localFix != nil { roundButton("location.fill", "Show where I am") { focusMe() } }
-            roundButton("arrow.up.left.and.arrow.down.right", "Show everyone") { fit() }
-            ShareControl(share: share, choose: choose)
+    private struct Alert { let symbol: String, title: String; var detail: String?; var tint = Color.ink; var opens: Sheet? }
+
+    /// The one thing that matters most right now, or nothing at all.
+    private var alert: Alert? {
+        if !store.online {
+            return Alert(symbol: "wifi.slash", title: store.connection == .noNetwork ? "No internet" : "Can't reach Convoy", detail: "Positions update when you're back")
         }
-    }
-
-    private var status: String {
-        switch store.pending?.action {
-        case .start: return store.online ? "Starting to share…" : "Will share when connected"
-        case .stop: return store.online ? "Stopping…" : "Will stop when connected"
-        case nil: break
+        if location.refused || (!location.allowed && store.isPublisher) {
+            return Alert(symbol: "location.slash.fill", title: "Location is off", detail: "Nobody sees where you are", tint: .danger, opens: .location)
         }
-        guard store.isSharing else { return "Not sharing" }
-        return store.grants.isEmpty ? store.waitingText : "Sharing with \(store.grants.count == 1 ? store.names(store.grants.keys) : "\(store.grants.count)")"
+        if let first = store.requests.first {
+            let n = store.requests.count
+            return Alert(symbol: "person.fill.questionmark", title: n == 1 ? "\(store.name(first)) wants to connect" : "\(n) people want to connect", tint: .brand, opens: .people)
+        }
+        if store.security?.secured == false { return Alert(symbol: "checkmark.seal", title: "Keep \(store.profile?.at ?? "your @name") yours", detail: keepText, opens: .secure) }
+        return nil
     }
 
-    private func roundButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    /// Says how long the name is held, because after that it really is free for others.
+    private var keepText: String {
+        guard let by = store.security?.secureBy else { return "Add your number" }
+        return "Held for \((max(0, by - store.now) + 59_999) / 60_000) more min"
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            if store.localFix != nil, !close || store.visible.isEmpty {
+                roundButton("location.fill", "Show where I am", size: 56) { focusMe() }
+            } else {
+                roundButton("arrow.up.left.and.arrow.down.right", "Show everyone", size: 56) { fit() }
+            }
+            Spacer(minLength: 0)
+            ShareButton(share: share)
+            Spacer(minLength: 0)
+            roundButton("plus", "People", size: 56) { sheet = .people }
+                .accessibilityValue(store.requests.isEmpty ? "" : "\(store.requests.count) waiting for your answer")
+                .accessibilityIdentifier("people")
+                .overlay(alignment: .topTrailing) {
+                    if !store.requests.isEmpty {
+                        Text("\(store.requests.count)").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.onBrand)
+                            .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22).background(Color.brand, in: Capsule())
+                            .overlay(Capsule().stroke(Color.surface, lineWidth: 2)).offset(x: 4, y: -4)
+                            .accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }
+        }
+        .padding(.horizontal, 20).padding(.bottom, 8)
+    }
+
+    private func roundButton(_ symbol: String, _ label: String, size: CGFloat = 48, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.ink).frame(width: 48, height: 48)
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.ink).frame(width: size, height: size)
         }
         .floating(Circle()).accessibilityLabel(label)
     }
 
     private func focusMe() {
         guard let c = store.localFix?.coordinate else { return }
+        close = true
         withAnimation { camera = .region(MKCoordinateRegion(center: c, latitudinalMeters: 900, longitudinalMeters: 900)) }
-    }
-
-    private func focus(_ s: SharedPosition) {
-        tall = false
-        withAnimation { camera = .region(MKCoordinateRegion(center: s.coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500)) }
     }
 
     private func fit() {
@@ -143,22 +169,17 @@ struct HomeView: View {
         guard !points.isEmpty else { return }
         // Your own position usually arrives first: keep framing until someone else is on the map.
         framed = !store.visible.isEmpty
+        close = false
         var rect = points.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1), size: .init(width: 0, height: 0))) }
-        let pad = max(rect.width, rect.height, 4000) * 0.25
+        let pad = max(rect.width, rect.height, 30_000) * 0.25
         rect = rect.insetBy(dx: -pad, dy: -pad)
         withAnimation { camera = .rect(rect) }
     }
 
-    /// One tap shares again with the same people. The first time, or when someone new would be
-    /// included, it asks who. Location comes first, the moment sharing needs it.
+    /// One tap shares with everyone switched on. With nobody switched on it opens People, and
+    /// choosing there leads on to sharing. Location is asked for the moment sharing needs it.
     private func share() {
-        withLocation { if store.canShareAgain { store.requestShare() } else { sheet = .share } }
-    }
-
-    private func choose() { if store.sharingShown { sheet = .share } else { withLocation { sheet = .share } } }
-
-    private func shareBack(_ acct: String) {
-        withLocation { store.remember(acct, true); store.perform { s in s.say(try await s.startShare([acct])) } }
+        if store.audience.isEmpty { sheet = .choose } else { withLocation { store.requestShare() } }
     }
 
     private func withLocation(_ then: @escaping () -> Void) {
@@ -177,231 +198,45 @@ private struct MyPin: View {
     }
 }
 
-/// Share or stop in one tap, as in the car: the icon is what a tap does. While sharing, the number
-/// beside it is how many people see you, and opens the list of them.
-private struct ShareControl: View {
+/// Share or pause in one tap. The icon is what a tap does, the words are how things are now.
+private struct ShareButton: View {
     let share: () -> Void
-    let choose: () -> Void
     @Environment(ConvoyStore.self) private var store
 
     var body: some View {
         let on = store.sharingShown
-        HStack(spacing: 0) {
-            if on, store.pending == nil {
-                Button(action: choose) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "person.2.fill").font(.system(size: 15, weight: .semibold))
-                        Text("\(store.grants.count)").text(.title).monospacedDigit()
-                    }
-                    .foregroundStyle(Color.ink).padding(.leading, 18).padding(.trailing, 12).frame(minHeight: 64).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.grants.isEmpty ? store.waitingText : "\(store.names(store.grants.keys)) can see you")
-                .accessibilityIdentifier("sharing-with")
-            }
-            Button { if on { store.requestStop() } else { share() } } label: {
-                Image(systemName: on ? "stop.fill" : "play.fill").font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(on ? Color(light: "#FFFFFF", dark: "#121417") : Color.onBrand)
-                    .frame(width: 56, height: 56).background(on ? Color.danger : Color.brand, in: Circle())
-                    .opacity(store.pending == nil ? 1 : 0.6)
-                    .padding(4)
-            }
-            .buttonStyle(.plain).disabled(store.pending != nil)
-            .accessibilityLabel(on ? "Stop sharing" : "Share").accessibilityIdentifier(on ? "stop" : "share")
-        }
-        .floating(Capsule())
-        .animation(.snappy, value: on)
-    }
-}
-
-/// Anything that needs an answer, then the people sharing with you, folded to one line until opened.
-private struct PeoplePanel: View {
-    @Binding var sheet: HomeView.Sheet?
-    static let handle: CGFloat = 28
-    @Binding var tall: Bool
-    @Binding var content: CGFloat
-    let bottom: CGFloat
-    let shareBack: (String) -> Void
-    let focus: (SharedPosition) -> Void
-    @Environment(ConvoyStore.self) private var store
-    @Environment(LocationService.self) private var location
-    /// Someone whose share was just accepted here, and who doesn't see you.
-    @State private var accepted: String?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Button { tall.toggle() } label: {
-                Capsule().fill(Color.hairline).frame(width: 40, height: 5).frame(maxWidth: .infinity).frame(height: Self.handle).contentShape(Rectangle())
-            }
-            .accessibilityLabel(tall ? "Show more map" : "Show more of the list")
-            .simultaneousGesture(DragGesture(minimumDistance: 10).onEnded { tall = $0.translation.height < 0 })
-
-            ScrollView {
-                VStack(spacing: 12) {
-                    if !store.online { offline }
-                    if store.security?.secured == false { secureRow }
-                    if location.refused || (!location.allowed && store.isPublisher) { locationOff }
-                    ForEach(store.invites) { i in InviteCard(invite: i) { accepted = i.owner } }
-                    if let accepted, store.grants[accepted] == nil, store.invited[accepted] == nil { shareBackCard(accepted) }
-                    people
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
-            }
-            .contentMargins(.bottom, bottom, for: .scrollContent)
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .background(Color.surface, in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
-        .shadow(color: .black.opacity(0.16), radius: 12, y: -2)
-    }
-
-    private var offline: some View {
-        banner("wifi.slash", store.connection == .noNetwork ? "No internet" : "Can't reach Convoy",
-               "Positions update when you're back online", .pausedBg, .ink)
-    }
-
-    private var secureRow: some View {
-        Button { sheet = .secure } label: {
-            banner("person.crop.circle.badge.checkmark", "Keep \(store.profile?.at ?? "your @name") yours", keepText, .pausedBg, .ink)
-        }
-        .buttonStyle(.plain).accessibilityIdentifier("secure")
-    }
-
-    /// Says how long the name is held, because after that it really is free for others.
-    private var keepText: String {
-        guard let by = store.security?.secureBy else { return "Add your number. We hold the name while you share." }
-        return "Add your number. We hold the name for \((max(0, by - store.now) + 59_999) / 60_000) more min."
-    }
-
-    private func banner(_ symbol: String, _ title: String, _ text: String, _ bg: Color, _ tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(tint).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).text(.title).foregroundStyle(Color.ink)
-                Text(text).text(.status).foregroundStyle(Color.ink.opacity(0.8))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14).background(bg, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var locationOff: some View {
-        Button { sheet = .location } label: {
-            banner("location.slash.fill", "Convoy can't use your location", "Nobody sees where you are.", .pausedBg, .danger)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func shareBackCard(_ acct: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Want \(store.name(acct)) to see you too?").text(.title).foregroundStyle(Color.ink)
-            HStack {
-                Button("Share back") { accepted = nil; shareBack(acct) }.buttonStyle(TonalButton()).accessibilityIdentifier("share-back")
-                Button("Not now") { accepted = nil }.buttonStyle(TonalButton())
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var nobody: some View { Text("No one is sharing with you yet.").text(.body).foregroundStyle(Color.ink) }
-    private var find: some View {
-        Button("Find people") { sheet = .find }.buttonStyle(TonalButton()).accessibilityIdentifier("find-people")
-    }
-
-    private var people: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if store.shared.isEmpty {
+        Button { if on { store.requestStop() } else { share() } } label: {
+            HStack(spacing: 10) {
+                Image(systemName: on ? "pause.fill" : "play.fill").font(.system(size: 22, weight: .bold)).contentTransition(.symbolEffect(.replace))
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { nobody.lineLimit(1); Spacer(minLength: 0); find }
-                    VStack(alignment: .leading, spacing: 8) { nobody; find }
-                }
-            } else {
-                Button { tall.toggle() } label: {
-                    HStack(spacing: 8) {
-                        Text("\(store.shared.count) sharing with you").text(.title).foregroundStyle(Color.ink)
-                        Spacer(minLength: 0)
-                        Image(systemName: tall ? "chevron.down" : "chevron.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.inkMuted)
+                    Text(words).text(.title).lineLimit(1)
+                    if store.isSharing, store.pending == nil, !store.grants.isEmpty {
+                        Label("\(store.grants.count)", systemImage: "person.2.fill").text(.title).lineLimit(1) // the largest text
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityHint(tall ? "Folds the list" : "Opens the list").accessibilityIdentifier("people")
-            }
-            if tall {
-                ForEach(store.shared) { s in
-                    SharerRow(position: s, open: { sheet = .person(s.owner) }, locate: { focus(s) })
-                    if s.id != store.shared.last?.id { Divider().overlay(Color.hairline).padding(.leading, 60) }
+                    Text(words).text(.title).lineLimit(1).minimumScaleFactor(0.4)
                 }
             }
+            .foregroundStyle(on ? Color(light: "#FFFFFF", dark: "#121417") : Color.onBrand)
+            .padding(.horizontal, 24).frame(height: 60)
+            .background(on ? Color.success : Color.brand, in: Capsule())
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            .opacity(store.pending == nil ? 1 : 0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct SharerRow: View {
-    let position: SharedPosition
-    let open: () -> Void
-    let locate: () -> Void
-    @Environment(ConvoyStore.self) private var store
-
-    var body: some View {
-        let p = store.profiles[position.owner]
-        let fresh = Freshness.of(position.ts, now: store.now)
-        HStack(spacing: 12) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    Badge(acct: position.owner, handle: p?.handle, color: p?.color, live: fresh == .live, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.title(position.owner, first: position.driverFirst)).text(.title).foregroundStyle(Color.ink).lineLimit(1)
-                        Text("\(Freshness.text(position.ts, now: store.now)) · \(Format.sourceText(position.source))")
-                            .text(.status).foregroundStyle(fresh == .live ? Color.success : Color.inkMuted)
-                    }
-                    Spacer(minLength: 0)
-                    if fresh != .offline, let d = store.distance(to: position) {
-                        Text(Format.distance(d)).text(.label).foregroundStyle(Color.ink)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if fresh != .offline {
-                Button(action: locate) { Image(systemName: "scope").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 48) }
-                    .accessibilityLabel("Show on map")
-            }
-        }
-        .frame(minHeight: 64)
-        .accessibilityIdentifier("sharer-\(p?.handle ?? "")")
-    }
-}
-
-private struct InviteCard: View {
-    let invite: Invite
-    let accepted: () -> Void
-    @Environment(ConvoyStore.self) private var store
-    @State private var busy = false
-
-    var body: some View {
-        let name = store.name(invite.owner)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(store.title(invite.owner)) wants to share where they are with you").text(.title).foregroundStyle(Color.ink)
-            Text("They won't see you.").text(.status).foregroundStyle(Color.inkMuted)
-            HStack {
-                Button("See \(name)") { answer { try await $0.acceptInvite(invite.owner); accepted() } }.buttonStyle(TonalButton()).accessibilityIdentifier("accept")
-                Button("No thanks") { answer { try await $0.declineInvite(invite.owner) } }.buttonStyle(TonalButton(danger: true))
-            }
-            .disabled(busy)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+        .buttonStyle(.plain).disabled(store.pending != nil)
+        .animation(.snappy, value: on)
+        .sensoryFeedback(.impact, trigger: on)
+        .accessibilityLabel(on ? "Pause sharing" : "Share")
+        .accessibilityValue(!on ? "Nobody can see you" : store.grants.isEmpty ? store.waitingText : "\(store.names(store.grants.keys)) can see you")
+        .accessibilityIdentifier(on ? "pause" : "share")
     }
 
-    private func answer(_ work: @escaping (ConvoyStore) async throws -> Void) {
-        busy = true
-        store.perform { s in
-            defer { busy = false }
-            try await work(s)
+    private var words: String {
+        switch store.pending?.action {
+        case .start: return store.online ? "Starting…" : "Shares when connected"
+        case .stop: return store.online ? "Pausing…" : "Pauses when connected"
+        case nil: break
         }
+        guard store.isSharing else { return "Share" }
+        return store.grants.isEmpty ? store.waitingText : "Sharing with \(store.grants.count)"
     }
 }

@@ -4,7 +4,6 @@ struct SettingsView: View {
     @Environment(ConvoyStore.self) private var store
     @Environment(LocationService.self) private var location
     @Environment(\.openURL) private var openURL
-    @State private var stopping = false
 
     var body: some View {
         let name = store.profile?.at ?? "your @name"
@@ -17,16 +16,7 @@ struct SettingsView: View {
                     if store.security?.secured == true { LabeledContent("Kept with your number") { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.success) } }
                     else { NavigationLink("Keep \(name) yours") { KeepPage() } }
                 }
-                if store.isSharing {
-                    Section { Button("Stop sharing with everyone", role: .destructive) { stopping = true } }
-                }
                 Section {
-                    NavigationLink { AudienceView() } label: {
-                        LabeledContent("Share with", value: store.connections.isEmpty ? "No one yet" : "\(store.audience.count) of \(store.connections.count)")
-                    }
-                } footer: { Text("Who's switched on when you tap Share, here or in CarPlay.") }
-                Section {
-                    NavigationLink { FollowersView() } label: { LabeledContent("Followers", value: "\(store.followers.count)") }
                     NavigationLink { BlockedView() } label: { LabeledContent("Blocked", value: "\(store.blocked.count)") }
                 }
                 Section {
@@ -38,9 +28,6 @@ struct SettingsView: View {
                 Section { Link("Privacy", destination: URL(string: "https://convoy-c1dbd.web.app/privacy.html")!) }
                 Section { NavigationLink("Delete \(name)") { DeleteView() } }
             }
-            .confirmationDialog("Stop sharing with everyone?", isPresented: $stopping, titleVisibility: .visible) {
-                Button("Stop sharing", role: .destructive) { store.requestStop() }
-            } message: { Text("Nobody will see you until you share again.") }
         }
     }
 }
@@ -61,7 +48,7 @@ private struct DeleteView: View {
         let name = store.profile?.at ?? "your @name"
         List {
             Section {
-                Text("Deletes this name, your followers and everything Convoy keeps for it. Sharing stops right away.").text(.body)
+                Text("Deletes this name, your people and everything Convoy keeps for it. Sharing stops right away.").text(.body)
                 Text("After that anyone can take \(name). This can't be undone.").text(.body)
             }
             Section {
@@ -124,38 +111,6 @@ private struct ColorView: View {
             .accessibilityAddTraits(c.hex == current ? .isSelected : [])
         }
         .navigationTitle("Pin color")
-    }
-}
-
-private struct AudienceView: View {
-    @Environment(ConvoyStore.self) private var store
-
-    var body: some View {
-        List {
-            if store.connections.isEmpty { Text("People you follow who follow you back show up here.").text(.body).foregroundStyle(Color.inkMuted) }
-            ForEach(store.connections.sorted(), id: \.self) { acct in
-                if let p = store.profiles[acct] {
-                    Toggle(isOn: Binding(get: { !store.excluded.contains(acct) }, set: { store.remember(acct, $0) })) { PersonLabel(acct: acct, profile: p) }.tint(.brand)
-                }
-            }
-        }
-        .navigationTitle("Share with")
-    }
-}
-
-private struct FollowersView: View {
-    @Environment(ConvoyStore.self) private var store
-
-    var body: some View {
-        List {
-            if store.followers.isEmpty { Text("No one follows you yet.").text(.body).foregroundStyle(Color.inkMuted) }
-            ForEach(store.followers.sorted(), id: \.self) { acct in
-                if let p = store.profiles[acct] {
-                    NavigationLink { PersonDetail(acct: acct, fallback: nil) } label: { PersonLabel(acct: acct, profile: p) }
-                }
-            }
-        }
-        .navigationTitle("Followers")
     }
 }
 

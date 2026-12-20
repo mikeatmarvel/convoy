@@ -87,7 +87,7 @@ enum Reason {
 
     static func answer(_ a: ShareAnswer, name: (String) -> String) -> String {
         if a.error == nil {
-            if a.action == .stop { return "You stopped sharing" }
+            if a.action == .stop { return "Paused. Nobody can see you now." }
             if !a.active.isEmpty { return "\(Format.names(a.active.map(name).sorted())) can see you now" }
             if !a.invited.isEmpty { return "Waiting for \(Format.names(a.invited.map(name).sorted())) to say yes" }
             if a.limited { return "Too many invites today. Try again tomorrow." }

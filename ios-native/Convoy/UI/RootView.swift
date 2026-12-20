@@ -28,7 +28,8 @@ struct RootView: View {
 }
 
 /// A short message that leaves by itself: "Sarah can see you now".
-private struct NoticeBanner: View {
+struct NoticeBanner: View {
+    var edge: Edge = .top
     @Environment(ConvoyStore.self) private var store
 
     var body: some View {
@@ -39,8 +40,8 @@ private struct NoticeBanner: View {
                     .foregroundStyle(n.isError ? Color.danger : Color.ink)
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .floating(Capsule())
-                    .padding(.top, 8).padding(.horizontal, 16)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.vertical, 8).padding(.horizontal, 16)
+                    .transition(.move(edge: edge).combined(with: .opacity))
                     .id(n.id)
                     .task(id: n.id) {
                         UIAccessibility.post(notification: .announcement, argument: n.text)

@@ -4,7 +4,9 @@
  * Simulated Convoy people for local runs (Firebase emulators only; see emulators.sh).
  *
  *   node friends.js drive <handle>      Beth (a car) and Sam (a phone) follow <handle>, share with
- *                                       them and drive around; Nina sends a share invite.
+ *                                       them and drive around; Nina asks to connect
+ *                                       and offers to share. Lena says yes to <handle> a few
+ *                                       seconds after being added.
  *                                       Ctrl-C ends their sharing.
  *   node friends.js clear               empties the local database
  *   node friends.js secure <handle>     marks an @name as secured
@@ -106,6 +108,8 @@ const cmds = {
     const beth = await person("beth.rogue", "Beth", "aaos", "#E52592");
     const sam = await person("samdrives", "Sam", "iphone", "#188038");
     const nina = await person("nina_r", "Nina", "aaos", "#9334E6");
+    const lena = await person("lena.k", "Lena", "iphone", "#12B5CB");
+    await nina.call("follow", { acct: me });
     for (const p of [beth, sam]) {
       await p.call("follow", { acct: me });
       // The connection needs both directions; here the other side is filled in for them.
@@ -121,9 +125,16 @@ const cmds = {
       await nina.put(center[0] + 0.03, center[1] + 0.01).catch(() => {});
     };
     await move();
+    const yes = setInterval(async () => {
+      if (!(await admin("GET", `follows/${me}/${lena.acct}`)) || (await admin("GET", `follows/${lena.acct}/${me}`))) return;
+      await sleep(5000);
+      await lena.call("follow", { acct: me });
+      if ((await admin("GET", `grants/${me}/${lena.acct}/state`)) === "invited") await lena.call("acceptInvite", { owner: me });
+      console.log("Lena said yes.");
+    }, 1000);
     const timer = setInterval(move, 3000);
     console.log("Driving. Ctrl-C to stop.");
-    const end = async () => { clearInterval(timer); await Promise.all([beth, sam, nina].map((p) => p.stop().catch(() => {}))); process.exit(0); };
+    const end = async () => { clearInterval(timer); clearInterval(yes); await Promise.all([beth, sam, nina].map((p) => p.stop().catch(() => {}))); process.exit(0); };
     process.on("SIGINT", end);
     process.on("SIGTERM", end);
     await new Promise(() => {});

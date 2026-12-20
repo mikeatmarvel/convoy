@@ -122,5 +122,6 @@ struct SheetPage<Content: View>: View {
                 }
         }
         .tint(.brand)
+        .overlay(alignment: .bottom) { NoticeBanner(edge: .bottom) } // the app's own is behind the sheet
     }
 }
