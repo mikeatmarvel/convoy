@@ -109,7 +109,7 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
 - App Review's contact is a real person, so it goes in `fastlane/.env`, never in the repo:
   `REVIEW_FIRST_NAME`, `REVIEW_LAST_NAME`, `REVIEW_PHONE`, `REVIEW_EMAIL`. The notes are `fastlane/review_notes.txt`.
 - The privacy and support pages are `store/web/`, live at `marvelapps.com/convoy/privacy/` and `/convoy/support/`.
-  That site's own repo (`marvelapps`) needs them in `public/convoy/`, or its next deploy removes them.
+  That site's own repo (`marvelapps`) has a copy in `public/convoy/`. Change both together.
 - By hand in App Store Connect: App Privacy answers, choosing the build, Submit for Review.
 
 ## How it's put together
