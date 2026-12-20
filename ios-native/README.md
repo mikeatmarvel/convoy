@@ -107,7 +107,8 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
   `store/screens/` and `docs/screenshots/`. Apple has no separate place for CarPlay pictures.
 - App Review's contact is a real person, so it goes in `fastlane/.env`, never in the repo:
   `REVIEW_FIRST_NAME`, `REVIEW_LAST_NAME`, `REVIEW_PHONE`, `REVIEW_EMAIL`. The notes are `fastlane/review_notes.txt`.
-- The support link needs `store/web/support.html` published on Firebase Hosting. `listing_check` fails until it is.
+- The support link needs `store/web/support.html` published on Firebase Hosting. Until it is, `listing` sends
+  everything else and leaves the support link out.
 - By hand in App Store Connect: App Privacy answers, price and countries, choosing the build, Submit for Review.
 
 ## How it's put together
