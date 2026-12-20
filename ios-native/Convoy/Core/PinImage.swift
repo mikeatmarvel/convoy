@@ -1,8 +1,8 @@
 import UIKit
 
 /// Convoy's map pin, the same on the iPhone's map, in CarPlay and on the Android Automotive app:
-/// a round badge in the person's color with the first two letters of their @name (this phone: the
-/// car), inside a ring that is green while the position is live and grey once it's older.
+/// a round badge in the person's color with the first two letters of their @name ("Me" for this
+/// phone), inside a ring that is green while the position is live and grey once it's older.
 enum PinImage {
     enum Content: Hashable { case me, person(String) }
 
@@ -26,18 +26,12 @@ enum PinImage {
             disc(UIColor(hex: hex), inset: size * 0.117)
             // White on the palette's orange is 2.2:1; the design system puts ink on it.
             let ink = hex.uppercased() == "#F29900" ? UIColor(hex: "#1B1F24") : .white
-            switch content {
-            case .me:
-                let glyph = UIImage(systemName: "car.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.36, weight: .bold))!
-                    .withTintColor(ink, renderingMode: .alwaysOriginal)
-                glyph.draw(at: CGPoint(x: (size - glyph.size.width) / 2, y: (size - glyph.size.height) / 2))
-            case .person(let initials):
-                let text = NSAttributedString(string: initials, attributes: [
-                    .font: UIFont.convoy(size * 0.38, weight: 700), .foregroundColor: ink,
-                ])
-                let s = text.size()
-                text.draw(at: CGPoint(x: (size - s.width) / 2, y: (size - s.height) / 2))
-            }
+            let label = if case .person(let initials) = content { initials } else { "Me" }
+            let text = NSAttributedString(string: label, attributes: [
+                .font: UIFont.convoy(size * 0.38, weight: 700), .foregroundColor: ink,
+            ])
+            let s = text.size()
+            text.draw(at: CGPoint(x: (size - s.width) / 2, y: (size - s.height) / 2))
         }.withRenderingMode(.alwaysOriginal)
         cache[key] = image
         return image

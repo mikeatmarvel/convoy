@@ -59,12 +59,15 @@ extension View {
 /// The one main action on a screen.
 struct PrimaryButton: ButtonStyle {
     var danger = false
+    /// As wide as its text, to sit beside something.
+    var compact = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .text(.title)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .text(compact ? .label : .title)
+            .padding(.horizontal, compact ? 18 : 0)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 48 : 52)
             .foregroundStyle(danger ? Color(light: "#FFFFFF", dark: "#121417") : Color.onBrand)
             .background(danger ? Color.danger : Color.brand, in: Capsule())
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)

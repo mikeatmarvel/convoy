@@ -15,15 +15,20 @@ struct HomeView: View {
     @State private var framed = false
     @State private var sheet: Sheet?
     @State private var tall = false
+    /// How tall the panel's content is: the panel never takes more of the map than it needs.
+    @State private var content: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// What to do once location is allowed: the share that was tapped.
     @State private var afterPermission = false
 
     var body: some View {
         GeometryReader { geo in
-            let panel = geo.size.height * (tall ? 0.78 : 0.42)
+            // An invite's buttons should show without scrolling.
+            let most = geo.size.height * (tall ? 0.78 : typeSize.isAccessibilitySize ? 0.42 : store.invites.isEmpty ? 0.28 : 0.36)
+            let panel = min(most, PeoplePanel.handle + content + geo.safeAreaInsets.bottom)
             ZStack(alignment: .bottom) {
                 map(bottomInset: panel)
-                PeoplePanel(sheet: $sheet, tall: $tall, share: share, focus: focus)
+                PeoplePanel(sheet: $sheet, tall: $tall, content: $content, bottom: geo.safeAreaInsets.bottom, share: share, focus: focus)
                     .frame(height: panel)
                 mapButtons.padding(.trailing, 12).padding(.bottom, panel + 12)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -32,6 +37,7 @@ struct HomeView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .animation(.snappy, value: tall)
+        .animation(.snappy, value: content)
         .sheet(item: $sheet) { s in
             switch s {
             case .find: FindView()
@@ -52,7 +58,7 @@ struct HomeView: View {
     private func map(bottomInset: CGFloat) -> some View {
         Map(position: $camera) {
             if let me = store.localFix {
-                Annotation("You", coordinate: me.coordinate) {
+                Annotation("Me", coordinate: me.coordinate) {
                     MyPin(hex: PinPalette.hex(acct: store.account.acct ?? "", chosen: store.profile?.color))
                 }.annotationTitles(.hidden)
             }
@@ -135,14 +141,17 @@ private struct MyPin: View {
 
     var body: some View {
         Image(uiImage: PinImage.render(.me, hex: hex, live: true, size: 46, scale: scale))
-            .accessibilityLabel("You")
+            .accessibilityLabel("Me")
     }
 }
 
 /// Who can see you and how to stop, then the people sharing with you.
 private struct PeoplePanel: View {
     @Binding var sheet: HomeView.Sheet?
+    static let handle: CGFloat = 28
     @Binding var tall: Bool
+    @Binding var content: CGFloat
+    let bottom: CGFloat
     let share: () -> Void
     let focus: (SharedPosition) -> Void
     @Environment(ConvoyStore.self) private var store
@@ -151,7 +160,7 @@ private struct PeoplePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             Button { tall.toggle() } label: {
-                Capsule().fill(Color.hairline).frame(width: 40, height: 5).frame(maxWidth: .infinity).frame(height: 28).contentShape(Rectangle())
+                Capsule().fill(Color.hairline).frame(width: 40, height: 5).frame(maxWidth: .infinity).frame(height: Self.handle).contentShape(Rectangle())
             }
             .accessibilityLabel(tall ? "Show more map" : "Show more of the list")
             .simultaneousGesture(DragGesture(minimumDistance: 10).onEnded { tall = $0.translation.height < 0 })
@@ -165,8 +174,11 @@ private struct PeoplePanel: View {
                     people
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 40)
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
             }
+            .contentMargins(.bottom, bottom, for: .scrollContent)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .background(Color.surface, in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
         .shadow(color: .black.opacity(0.16), radius: 12, y: -2)
@@ -199,29 +211,40 @@ private struct PeoplePanel: View {
     @ViewBuilder private var sharingCard: some View {
         if store.sharingShown || store.pending != nil {
             VStack(alignment: .leading, spacing: 12) {
-                Button { sheet = .sharingWith } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title).text(.title).foregroundStyle(Color.ink)
-                            if let s = store.shareStatus, store.pending == nil { Text(s).text(.status).foregroundStyle(Color.inkMuted) }
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Color.inkMuted)
-                    }
-                    .contentShape(Rectangle())
+                // Side by side to leave room for the map; stacked when large text doesn't fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { sharingStatus.lineLimit(1); Spacer(minLength: 0); stop }
+                    VStack(alignment: .leading, spacing: 12) { sharingStatus; stop }
                 }
-                .buttonStyle(.plain).disabled(store.pending != nil).accessibilityIdentifier("sharing-with")
                 if location.refused || (!location.allowed && store.isPublisher) {
                     Text("Location is off, so people can't see where you are.").text(.status).foregroundStyle(Color.danger)
                 }
-                Button { store.requestStop() } label: { Label("Stop sharing", systemImage: "stop.fill") }
-                    .buttonStyle(PrimaryButton(danger: true)).disabled(store.pending != nil).accessibilityIdentifier("stop")
             }
-            .padding(16).background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
         } else {
             Button(action: share) { Label("Share my location", systemImage: "location.fill") }
                 .buttonStyle(PrimaryButton()).accessibilityIdentifier("share")
         }
+    }
+
+    private var sharingStatus: some View {
+        Button { sheet = .sharingWith } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title).text(.title).foregroundStyle(Color.ink)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.inkMuted)
+                }
+                if let s = store.shareStatus, store.pending == nil { Text(s).text(.status).foregroundStyle(Color.inkMuted) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(store.pending != nil).accessibilityIdentifier("sharing-with")
+    }
+
+    private var stop: some View {
+        Button("Stop sharing") { store.requestStop() }
+            .buttonStyle(PrimaryButton(danger: true, compact: true)).disabled(store.pending != nil).accessibilityIdentifier("stop")
     }
 
     private var title: String {
@@ -237,11 +260,8 @@ private struct PeoplePanel: View {
             Text("Sharing with you").text(.label).foregroundStyle(Color.inkMuted).padding(.top, 8).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             if store.shared.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Nobody is sharing with you right now.").text(.body).foregroundStyle(Color.ink)
-                    Button("Find people") { sheet = .find }.buttonStyle(TonalButton())
-                }
-                .padding(.vertical, 12)
+                // "Find people" is always at the top of the map.
+                Text("Nobody is sharing with you right now.").text(.body).foregroundStyle(Color.ink).padding(.bottom, 8)
             }
             ForEach(store.shared) { s in
                 SharerRow(position: s, open: { sheet = .person(s.owner) }, locate: { focus(s) })
