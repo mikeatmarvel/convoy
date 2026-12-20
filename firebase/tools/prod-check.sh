@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 P="--project convoy-c1dbd"
 need=(checkHandle createAccount setName setColor follow unfollow searchHandle startShare stopShare extendShare
-      acceptInvite declineInvite block unblock report removeFollower startSecure completeSecure deleteAccount
+      acceptInvite declineInvite block unblock report removeFollower startSecure completeSecure deleteAccount findNames reclaimName
       onShareRequest onPublish onProfile sweep)
 list=$(firebase functions:list $P 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
 miss=0
