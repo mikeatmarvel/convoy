@@ -7,8 +7,9 @@
 #   bundle exec fastlane ios check               check the App Store Connect key, changing nothing
 #   bundle exec fastlane ios listing_check       check the App Store text, links and pictures, changing nothing
 #   bundle exec fastlane ios listing             send them to App Store Connect (never submits for review)
+#   bundle exec fastlane ios free_everywhere     price: free, countries: all of them (first-time setup)
 #
-# build, beta, check and listing need an App Store Connect API key: see README.md, "Release with fastlane".
+# build, beta, check, listing and free_everywhere need an App Store Connect API key: see README.md, "Release with fastlane".
 
 default_platform(:ios)
 
@@ -62,7 +63,18 @@ platform :ios do
       skip_binary_upload: true, skip_app_version_update: true, submit_for_review: false,
       run_precheck_before_submit: false
     )
-    UI.important("Still by hand in App Store Connect: App Privacy answers, price and countries, the build, and Submit for Review.")
+    UI.important("Still by hand in App Store Connect: App Privacy answers, the build, and Submit for Review.")
+  end
+
+  desc "Set the price to free and make the app available in every country. Countries already set are left alone"
+  lane :free_everywhere do
+    key = asc_key
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(key_id: ENV["ASC_KEY_ID"], issuer_id: ENV["ASC_ISSUER_ID"], filepath: key_path)
+    upload_to_app_store(
+      api_key: key, price_tier: 0, initial_availability_territories: Spaceship::ConnectAPI::Territory.all(limit: 200).map(&:id),
+      skip_metadata: true, skip_screenshots: true, skip_binary_upload: true, skip_app_version_update: true,
+      force: true, submit_for_review: false, run_precheck_before_submit: false
+    )
   end
 
   private_lane :next_build_number do

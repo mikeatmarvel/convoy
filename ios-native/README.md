@@ -86,6 +86,7 @@ Run these from `ios-native/`. The gems are the repo root's: run `bundle install`
 | `bundle exec fastlane ios beta` | makes the build and uploads it to TestFlight |
 | `bundle exec fastlane ios listing_check` | checks the App Store text, links and screenshots, sending nothing |
 | `bundle exec fastlane ios listing` | shows a preview, asks, then sends them to App Store Connect. Never submits for review |
+| `bundle exec fastlane ios free_everywhere` | sets the price to free and turns on every country |
 
 `build` and `beta` use the next free TestFlight build number. They also accept `version:1.0.1`.
 
@@ -109,7 +110,7 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
   `REVIEW_FIRST_NAME`, `REVIEW_LAST_NAME`, `REVIEW_PHONE`, `REVIEW_EMAIL`. The notes are `fastlane/review_notes.txt`.
 - The privacy and support pages are `store/web/`, live at `marvelapps.com/convoy/privacy/` and `/convoy/support/`.
   That site's own repo (`marvelapps`) needs them in `public/convoy/`, or its next deploy removes them.
-- By hand in App Store Connect: App Privacy answers, price and countries, choosing the build, Submit for Review.
+- By hand in App Store Connect: App Privacy answers, choosing the build, Submit for Review.
 
 ## How it's put together
 

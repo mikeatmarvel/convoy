@@ -63,6 +63,14 @@ Check the App Store text, links and screenshots, sending nothing
 
 Send the App Store text, categories, age rating and screenshots. Never submits for review. Options: yes:true (don't ask first)
 
+### ios free_everywhere
+
+```sh
+[bundle exec] fastlane ios free_everywhere
+```
+
+Set the price to free and make the app available in every country. Countries already set are left alone
+
 ----
 
 This README.md is auto-generated and will be re-generated every time [_fastlane_](https://fastlane.tools) is run.
