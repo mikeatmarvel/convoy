@@ -42,14 +42,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         OTHER_LDFLAGS: ["$(inherited)", "-ObjC"]
-        # CarPlay needs an entitlement Apple grants per app. The simulator accepts it without a
-        # profile; a device build signed without Apple's grant would fail, so device builds leave it
-        # out until CONVOY_CARPLAY_APPROVED is set to YES (see docs/CARPLAY.md).
-        CONVOY_CARPLAY_APPROVED: "NO"
-        CONVOY_DEVICE_ENTITLEMENTS_YES: Convoy/Convoy-CarPlay.entitlements
-        CONVOY_DEVICE_ENTITLEMENTS_NO: Convoy/Convoy.entitlements
-        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Convoy/Convoy-CarPlay.entitlements
-        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": $(CONVOY_DEVICE_ENTITLEMENTS_$(CONVOY_CARPLAY_APPROVED))
+        # Includes CarPlay driving task, which Apple approved for this app (docs/CARPLAY.md).
+        CODE_SIGN_ENTITLEMENTS: Convoy/Convoy.entitlements
   ConvoyTests:
     type: bundle.unit-test
     platform: iOS

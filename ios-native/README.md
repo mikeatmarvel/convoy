@@ -28,8 +28,8 @@ To check that it compiles for real iPhones without signing:
 xcodebuild build -project Convoy.xcodeproj -scheme Convoy -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 ```
 
-To run on your own iPhone, pick it in Xcode and let Xcode sign with your team. CarPlay is left out
-of device builds until Apple approves it.
+To run on your own iPhone, pick it in Xcode and let Xcode sign with your team. CarPlay is
+included.
 
 The project file is generated from `project.yml`. After adding a file, run `xcodegen` here.
 
@@ -85,8 +85,7 @@ Run these from `ios-native/`. The gems are the repo root's: run `bundle install`
 | `bundle exec fastlane ios build` | makes a signed App Store build in `build/fastlane/`, not uploaded |
 | `bundle exec fastlane ios beta` | makes the build and uploads it to TestFlight |
 
-`build` and `beta` use the next free TestFlight build number. They also accept `version:1.0.1`, and
-`carplay:true` once Apple has approved CarPlay.
+`build` and `beta` use the next free TestFlight build number. They also accept `version:1.0.1`.
 
 All but `test` need an App Store Connect API key for the Marvel Apps team, with the App Manager role
 (App Store Connect > Users and Access > Integrations). Put its IDs in `fastlane/.env`, which git ignores:

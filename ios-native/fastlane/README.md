@@ -29,7 +29,7 @@ Run the tests against local Firebase emulators. Options: device:"iPhone 17"
 [bundle exec] fastlane ios build
 ```
 
-Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1 carplay:true
+Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1
 
 ### ios beta
 
@@ -37,7 +37,7 @@ Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1 car
 [bundle exec] fastlane ios beta
 ```
 
-Build and upload to TestFlight. Options: build_number:12 version:1.0.1 carplay:true
+Build and upload to TestFlight. Options: build_number:12 version:1.0.1
 
 ### ios check
 

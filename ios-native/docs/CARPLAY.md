@@ -6,7 +6,8 @@ Based on Apple's CarPlay Developer Guide, October 2026 edition, and the iOS 27.3
 
 - Apple has **no location-sharing category**. The closest fit is **driving task**.
 - Entitlement: **`com.apple.developer.carplay-driving-task`** (iOS 16 or later).
-- Apple has to approve it for this app. **Approval is not guaranteed.**
+- Apple has to approve it for each app. Convoy has it (see [Approved](#approved)). App Review still
+  checks how the app uses it.
 - Convoy can't draw its own map in CarPlay. `CPMapTemplate` is only for navigation apps, which must
   give turn-by-turn directions. Convoy uses Apple's point of interest map and opens Apple Maps for
   directions.
@@ -58,26 +59,18 @@ You need to be the Account Holder of the Apple Developer team.
 
 4. Attach `screenshots/carplay-people.png`, `carplay-person.png` and `carplay-share.png`.
 
-## After Apple approves
+## Approved
 
-1. In Certificates, Identifiers & Profiles, open Identifiers, then `com.marvelapps.convoy`, and turn
-   on the CarPlay driving task capability.
-2. Create a new provisioning profile for the app and download it.
-3. In Xcode, turn off automatic signing for the Convoy target and import that profile.
-4. In `project.yml`, set `CONVOY_CARPLAY_APPROVED: "YES"` and run `xcodegen`. Device builds then use
-   `Convoy/Convoy-CarPlay.entitlements`.
-
-Before that, a device build that claims the entitlement won't sign, which is why it's off.
+CarPlay driving task is on for `com.marvelapps.convoy` since 20 December 2026, and every build includes
+it (`Convoy/Convoy.entitlements`). Xcode's automatic signing makes a matching profile.
 
 ## Test CarPlay
 
 **With an iPhone.** Apple's CarPlay Simulator needs an iPhone connected by USB. In Xcode 27 open
 Device Hub, select the iPhone, then choose CarPlay Simulator from the Device menu. Earlier versions
-come in Additional Tools for Xcode. Convoy appears there only once Apple has approved the
-entitlement, because it runs from a signed device build.
+come in Additional Tools for Xcode. Run Convoy on that iPhone first.
 
-**Without approval.** Simulator builds carry the entitlement already, and an iOS simulator can show a
-CarPlay screen. Save the local backend setting first (see the [README](../README.md#run-locally)),
+**Without an iPhone.** An iOS simulator can show a CarPlay screen. Save the local backend setting first (see the [README](../README.md#run-locally)),
 because opening Convoy from the car screen launches it without Xcode.
 
 The screenshots here were made this way on an iOS 26.5 simulator. The CarPlay screen was switched on
@@ -90,7 +83,7 @@ of a share.
 
 | What | Why |
 |---|---|
-| CarPlay on any real car | Apple's entitlement approval |
+| CarPlay in a real car | Only tested on the simulator |
 | Directions on the car screen | Apple Maps opens from Convoy but stays blank on the simulator's car screen: its log says "CarPlay is not available". Check the route in a car. |
 | Location with the phone locked for a long drive, and battery use | Simulators don't suspend apps or use battery like a phone |
 | Weak signal and tunnels | Going offline and back is tested, but real coverage isn't |
