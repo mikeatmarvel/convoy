@@ -8,8 +8,10 @@
 #   bundle exec fastlane ios listing_check       check the App Store text, links and pictures, changing nothing
 #   bundle exec fastlane ios listing             send them to App Store Connect (never submits for review)
 #   bundle exec fastlane ios free_everywhere     price: free, countries: all of them (first-time setup)
+#   bundle exec fastlane ios privacy             send the App Privacy answers (signs in with your Apple ID)
+#   bundle exec fastlane ios submit              submit the newest build for App Store review. Options: build_number:8
 #
-# build, beta, check, listing and free_everywhere need an App Store Connect API key: see README.md, "Release with fastlane".
+# build, beta, check, listing, free_everywhere and submit need an App Store Connect API key: see README.md, "Release with fastlane".
 
 default_platform(:ios)
 
@@ -74,6 +76,31 @@ platform :ios do
       api_key: key, price_tier: 0, initial_availability_territories: Spaceship::ConnectAPI::Territory.all(limit: 200).map(&:id),
       skip_metadata: true, skip_screenshots: true, skip_binary_upload: true, skip_app_version_update: true,
       force: true, submit_for_review: false, run_precheck_before_submit: false
+    )
+  end
+
+  desc "Send the App Privacy answers in fastlane/app_privacy.json and publish them. Asks for your Apple ID and a code"
+  lane :privacy do
+    # Apple's API keys can't set these, so this one signs in as you.
+    upload_app_privacy_details_to_app_store(
+      username: ENV["FASTLANE_USER"] || UI.input("Apple ID email for App Store Connect:"),
+      app_identifier: "com.marvelapps.convoy", json_path: "fastlane/app_privacy.json"
+    )
+  end
+
+  desc "Submit a build for App Store review, released as soon as Apple approves it. Options: build_number:8 (default: the newest)"
+  lane :submit do |options|
+    version = get_version_number(xcodeproj: PROJECT, target: "Convoy") # the build's version, which the App Store version must match
+    upload_to_app_store(
+      api_key: asc_key, app_version: version, build_number: options[:build_number]&.to_s,
+      skip_binary_upload: true, skip_metadata: true, skip_screenshots: true,
+      submit_for_review: true, automatic_release: true, force: false, # shows a preview and asks before submitting
+      run_precheck_before_submit: false,
+      submission_information: {
+        export_compliance_uses_encryption: false,      # only HTTPS; the app also says so (ITSAppUsesNonExemptEncryption)
+        content_rights_contains_third_party_content: false,
+        add_id_info_uses_idfa: false
+      }
     )
   end
 
