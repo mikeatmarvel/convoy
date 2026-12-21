@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Secure your @name · Convoy</title>
+<title>Keep your @name yours · Convoy</title>
 <style>
   :root { --brand: #1A73E8; --brand-strong: #1557B0; --ink: #1B1F24; --muted: #5F6368; --border: #DADCE0; --danger: #C5221F; --success: #188038; --surface: #FFFFFF; --raised: #F6F7F9; }
   @media (prefers-color-scheme: dark) {
@@ -34,7 +34,7 @@
 <body>
 <main>
   <section id="step-code" hidden>
-    <h1 class="t-main">Secure your @name</h1>
+    <h1 class="t-main">Keep your @name yours</h1>
     <p>Enter the code shown on your car's screen.</p>
     <label for="code">Code</label>
     <input id="code" class="code" autocomplete="off" autocapitalize="characters" maxlength="9" placeholder="ABCD2345">
@@ -43,9 +43,9 @@
   </section>
 
   <section id="step-phone" hidden>
-    <h1 class="t-main">Secure your @name</h1>
-    <p id="phone-why">Verify your phone number. It keeps your @name yours and lets you get your account back. It's never shown to anyone.</p>
-    <label for="phone">Mobile number</label>
+    <h1 class="t-main">Keep your @name yours</h1>
+    <p id="phone-why">If you get a new car or phone, your phone number brings your @name back. It's never shown to anyone, and nobody can find you by it.</p>
+    <label for="phone">Your phone number</label>
     <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(313) 555-0123">
     <div class="err" id="phone-err"></div>
     <button id="phone-send">Text me a code</button>
@@ -53,18 +53,18 @@
   </section>
 
   <section id="step-sms" hidden>
-    <h1>Enter the code we texted</h1>
+    <h1>Enter the code</h1>
     <p id="sms-to"></p>
     <label for="sms">6-digit code</label>
     <input id="sms" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
     <div class="err" id="sms-err"></div>
-    <button id="sms-verify">Verify</button>
+    <button id="sms-verify">Continue</button>
     <button class="link" id="sms-back">Use a different number</button>
   </section>
 
   <section id="step-pick" hidden>
-    <h1>Which @name goes on this car?</h1>
-    <p id="pick-why">These are kept with your number. Pick one and it shows up on the car in a moment.</p>
+    <h1 id="pick-title">Which one is this car?</h1>
+    <p id="pick-why">The @name moves to this car with your people. If it's on another car, it leaves that one.</p>
     <div class="names" id="names"></div>
     <div class="err" id="pick-err"></div>
   </section>
@@ -72,7 +72,7 @@
   <section id="step-done" class="ok" hidden>
     <div class="tick">✓</div>
     <h1 id="done-title">You're all set</h1>
-    <p id="done-text">Your @name is secured. You can close this page and keep driving.</p>
+    <p id="done-text">You can close this page.</p>
   </section>
 
   <p class="fine">Convoy by Marvel Apps LLC · <a href="/privacy.html">Privacy</a></p>
@@ -100,12 +100,12 @@
   // The car's QR code opens /s/CODE.
   let code = cleanCode(decodeURIComponent(location.pathname.replace(/^\/s\/?/, "")));
   let confirmation = null;
-  // The car's "Sign in with your phone" QR code opens /s/CODE?in.
+  // The car's "Get your @name back" QR code opens /s/CODE?in.
   const signIn = new URLSearchParams(location.search).has("in");
   if (signIn) {
-    document.title = "Sign in to your car · Convoy";
-    for (const h of document.querySelectorAll(".t-main")) h.textContent = "Sign in to your car";
-    $("phone-why").textContent = "Verify the phone number that keeps your @name. It's never shown to anyone.";
+    document.title = "Get your @name back · Convoy";
+    for (const h of document.querySelectorAll(".t-main")) h.textContent = "Get your @name back";
+    $("phone-why").textContent = "Use the phone number you kept it with. We'll text you a code.";
   }
 
   /** US numbers by default: "(313) 555-0123" → +13135550123. */
@@ -120,13 +120,13 @@
 
   function friendly(e) {
     const reason = e && e.details && e.details.reason;
-    if (reason === "expired") return "That code has expired. Show a new one on the car and scan again.";
-    if (reason === "released") return "That @name was released. Pick it again on the car.";
+    if (reason === "expired") return "That took too long. Show a new code on the car and scan again.";
+    if (reason === "released") return "That @name went back to being free. Choose one again on the car.";
     if (reason === "not-yours") return "That @name isn't kept with this number.";
-    if (reason === "has-account") return "That car already has an @name. Sign out on the car first.";
-    if (reason === "too-many") return "This number already secures the most @names allowed.";
+    if (reason === "has-account") return "That car already has an @name. Take it off the car first.";
+    if (reason === "too-many") return "This number already keeps 5 @names, the most it can.";
     const c = (e && e.code) || "";
-    if (c.includes("invalid-verification-code")) return "That code isn't right. Check the text and try again.";
+    if (c.includes("invalid-verification-code")) return "That code didn't work. Check the text and try again.";
     if (c.includes("invalid-phone-number")) return "Check the number and try again.";
     if (c.includes("too-many-requests")) return "Too many tries. Wait a few minutes and try again.";
     return (e && e.message) || "Something went wrong. Try again.";
@@ -136,7 +136,7 @@
     try {
       const r = await completeSecure({ code });
       if (r.data.signIn) return showNames(r.data.names || []);
-      $("done-title").textContent = "@" + r.data.handle + " is secured";
+      $("done-title").textContent = "@" + r.data.handle + " is yours to keep";
       show("done");
     } catch (e) {
       show(code ? "phone" : "code");
@@ -148,7 +148,8 @@
     const list = $("names");
     list.replaceChildren();
     if (!names.length) {
-      $("pick-why").textContent = "This number doesn't keep a car @name yet. Make one on the car, or try the number you used before.";
+      $("pick-title").textContent = "No @name with that number";
+      $("pick-why").textContent = "@names kept with a different number, or used by an iPhone, don't show up here. Try another number, or choose a new @name on the car.";
     }
     for (const handle of names) {
       const b = document.createElement("button");
@@ -164,8 +165,8 @@
     $("pick-err").textContent = "";
     try {
       const r = await pickCarName({ code, handle });
-      $("done-title").textContent = "@" + r.data.handle + " is on your car";
-      $("done-text").textContent = "You can close this page and keep driving.";
+      $("done-title").textContent = "Welcome back, @" + r.data.handle;
+      $("done-text").textContent = "It's on your car now. You can close this page.";
       show("done");
     } catch (e) {
       $("pick-err").textContent = friendly(e);
@@ -184,12 +185,12 @@
 
   $("phone-send").onclick = async () => {
     const e164 = toE164($("phone").value);
-    if (!e164) { $("phone-err").textContent = "Enter a mobile number, like (313) 555-0123."; return; }
+    if (!e164) { $("phone-err").textContent = "Enter a phone number, like (313) 555-0123."; return; }
     $("phone-err").textContent = "";
     $("phone-send").disabled = true;
     try {
       confirmation = await signInWithPhoneNumber(auth, e164, verifier);
-      $("sms-to").textContent = "Sent to " + $("phone").value.trim() + ".";
+      $("sms-to").textContent = "We texted it to " + $("phone").value.trim() + ".";
       show("sms");
       $("sms").focus();
     } catch (e) {

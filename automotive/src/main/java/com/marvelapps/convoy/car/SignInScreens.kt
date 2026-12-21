@@ -24,8 +24,8 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 /**
- * "Sign in": a QR code for a car with no @name. The phone that keeps a car @name scans it, verifies
- * its number, picks the name, and the car is signed in. Closes by itself when that happens.
+ * "Get your @name back": a QR code for a car with no @name. The phone scans it, enters the number
+ * the name is kept with, picks the name, and it moves to this car. Closes by itself when that happens.
  * Codes last 10 minutes; a new one is made when this screen opens again.
  */
 class CarSignInScreen(carContext: CarContext) : Screen(carContext) {
@@ -51,7 +51,7 @@ class CarSignInScreen(carContext: CarContext) : Screen(carContext) {
     private suspend fun load() {
         failed = false
         val c = runCatching { ConvoyBackend.startCarSignIn() }.getOrElse {
-            // "has-account": signed in already (another screen finished it). Nothing to show.
+            // "has-account": this car has its @name already (another screen finished it). Nothing to show.
             if ((it as? ConvoyBackend.CallFailed)?.reason == "has-account") { screenManager.popToRoot(); return }
             failed = true; invalidate(); return
         }
@@ -89,7 +89,10 @@ class CarSignInScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
-/** Settings › @name: the driver's name, the phone number that keeps the @name, and Sign out. */
+/**
+ * Settings › @name, in the iPhone's order and words: Your name, then "Kept with your number" or
+ * "Keep @name yours", then "Take @name off this car" (the car's counterpart to "it leaves that one").
+ */
 class NameScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
@@ -117,8 +120,8 @@ class NameScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(carContext.getString(R.string.phone_number))
-                    .addText(carContext.getString(if (secured) R.string.phone_kept else R.string.phone_not_added, handle))
+                    .setTitle(carContext.getString(if (secured) R.string.phone_kept else R.string.phone_not_added, handle))
+                    .addText(carContext.getString(if (secured) R.string.phone_kept_text else R.string.phone_not_added_text, handle))
                     .apply {
                         if (!secured) setBrowsable(true).setOnClickListener { screenManager.push(SecureScreen(carContext)) }
                     }
@@ -126,7 +129,7 @@ class NameScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(carContext.getString(R.string.sign_out))
+                    .setTitle(carContext.getString(R.string.sign_out, handle))
                     .addText(carContext.getString(if (secured) R.string.sign_out_text else R.string.sign_out_needs_number, handle))
                     .setBrowsable(true)
                     .setOnClickListener(ParkedOnlyOnClickListener.create {
@@ -142,7 +145,7 @@ class NameScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
-/** "Sign out of @name?": says what happens, then lets go of the name. */
+/** "Take @name off this car?": says what happens, then the car lets go of the name. */
 class SignOutScreen(carContext: CarContext) : Screen(carContext) {
     private var busy = false
 
@@ -154,7 +157,7 @@ class SignOutScreen(carContext: CarContext) : Screen(carContext) {
         if (busy) return builder.setLoading(true).build()
         return builder
             .addAction(
-                Action.Builder().setTitle(carContext.getString(R.string.sign_out))
+                Action.Builder().setTitle(carContext.getString(R.string.sign_out_confirm))
                     .setFlags(Action.FLAG_PRIMARY)
                     .setBackgroundColor(CarColor.RED)
                     .setOnClickListener(ParkedOnlyOnClickListener.create { signOut(handle) })
