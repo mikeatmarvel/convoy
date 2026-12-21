@@ -493,6 +493,25 @@ object ConvoyBackend {
         return SecureCode(r["code"] as String, r["url"] as String)
     }
 
+    /**
+     * A code for a car with no @name to show as a QR code. The phone that keeps a car @name scans it,
+     * picks the name, and the server links it to this car: [account] changes to Ready by itself.
+     */
+    suspend fun startCarSignIn(): SecureCode {
+        val r = call("startCarSignIn")
+        return SecureCode(r["code"] as String, r["url"] as String)
+    }
+
+    /**
+     * This car lets go of its @name. The name and its people stay, kept with the phone number, so it
+     * can sign in again. Sharing from this car stops. Refused ("not-secured") until the name has a number.
+     */
+    suspend fun signOut() {
+        call("signOut")
+        // The server removes devices/{uid}; the listener then sets None. Don't wait for it.
+        onAccount(null)
+    }
+
     /** This car's pin color on everyone's map. Shows here at once; the server confirms. */
     suspend fun setColor(hex: String) {
         val before = _profile.value

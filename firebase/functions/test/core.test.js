@@ -696,6 +696,98 @@ test("a name that lives in a car isn't offered to a phone", async () => {
   await assert.rejects(core.reclaimName("new", { code: found.code, handle: "bobsride" }), (e) => e.reason === "not-yours");
 });
 
+// ---- A car signing out, and in again with its phone number -----------------------------------
+
+/** Michael's car @mja.car, kept with his number, connected to Bob, sharing with him. */
+async function carKeptWithNumber() {
+  const t = await setup();
+  const me = { uid: "web", phone: "+13135550100" };
+  const A = (await t.core.createAccount("car1", { handle: "mja.car", firstName: "Michael", kind: "aaos" })).acct;
+  await t.core.completeSecure(me, (await t.core.startSecure("car1")).code);
+  const B = await car(t.core, "uB", "bobsride", "Bob", "aaos", { db: t.db });
+  await t.core.follow("car1", B); await t.core.follow("uB", A);
+  return { ...t, me, A, B };
+}
+
+test("a car signs out: sharing stops, the @name and its people stay, kept with the number", async () => {
+  const { core, db, A, B } = await carKeptWithNumber();
+  await core.startShare("car1", { recipients: [B], scope: "open" });
+  assert.deepEqual(await core.signOut("car1"), { signedOut: true });
+  const all = (await db.ref().get()).val();
+  assert.equal(all.devices && all.devices.car1, undefined, "the car has no name now");
+  assert.ok(!all.sessions || !all.sessions[A], "sharing stopped");
+  assert.notEqual(all.grants[A][B].state, "active");
+  assert.ok(!all.feeds || !all.feeds[B] || !all.feeds[B][A], "Bob no longer sees it");
+  assert.equal(all.accounts[A].handle, "mja.car");
+  assert.ok(all.accounts[A].securedAt);
+  assert.equal(all.accounts[A].kind, "aaos");
+  assert.ok(all.follows[A][B], "its people stay");
+  assert.ok(all.handles, "the @name is still taken");
+  await core.releaseUnsecured();
+  assert.ok((await db.ref(`accounts/${A}`).get()).val(), "the sweep leaves a signed-out name alone");
+  assert.deepEqual(await core.signOut("car1"), { signedOut: true }, "asking twice is fine");
+});
+
+test("a name not kept with a number can't sign out, so it isn't lost", async () => {
+  const { core, db } = await setup();
+  const A = (await core.createAccount("car1", { handle: "newcar", kind: "aaos" })).acct;
+  await assert.rejects(core.signOut("car1"), (e) => e.reason === "not-secured");
+  assert.equal((await db.ref("devices/car1/acct").get()).val(), A);
+});
+
+test("a car signs in with the number's QR code and picks one of its car names, people and all", async () => {
+  const { core, db, me, A, B } = await carKeptWithNumber();
+  // The same number also keeps a phone name, which a car is never offered.
+  await core.createAccount("phone1", { handle: "mja13", kind: "iphone" });
+  await core.completeSecure(me, (await core.startSecure("phone1")).code);
+  await core.signOut("car1");
+
+  const { code, url } = await core.startCarSignIn("car2");
+  assert.ok(url.endsWith(`/s/${code}?in`), "the page knows it's a sign-in");
+  assert.deepEqual(await core.completeSecure(me, code), { signIn: true, names: ["mja.car"] });
+  assert.deepEqual(await core.completeSecure({ uid: "x", phone: "+13135559999" }, code), { signIn: true, names: [] });
+  await assert.rejects(core.pickCarName({ uid: "x", phone: "+13135559999" }, { code, handle: "mja.car" }), (e) => e.reason === "not-yours");
+  await assert.rejects(core.pickCarName(me, { code, handle: "mja13" }), (e) => e.reason === "not-yours", "a phone name stays on the phone");
+  assert.deepEqual(await core.pickCarName(me, { code, handle: "@MJA.car" }), { handle: "mja.car" });
+
+  const all = (await db.ref().get()).val();
+  assert.equal(all.devices.car2.acct, A);
+  assert.deepEqual(Object.keys(all.accountDevices[A]), ["car2"]);
+  assert.ok(all.follows[A][B]);
+  assert.equal((await core.startShare("car2", { recipients: [B], scope: "open" })).results[B], "active");
+  await assert.rejects(core.pickCarName(me, { code, handle: "mja.car" }), (e) => e.reason === "expired", "a code works once");
+  // Signed-out car names are never offered to a phone either.
+  assert.deepEqual((await core.findNames(me)).names, ["mja13"]);
+});
+
+test("a car name moves to the car that signs in; the other car lets go and stops sharing", async () => {
+  const { core, db, me, A, B } = await carKeptWithNumber();
+  await core.startShare("car1", { recipients: [B], scope: "open" });
+  const { code } = await core.startCarSignIn("car2");
+  await core.pickCarName(me, { code, handle: "mja.car" });
+  const all = (await db.ref().get()).val();
+  assert.equal(all.devices.car2.acct, A);
+  assert.equal(all.devices.car1, undefined);
+  assert.ok(!all.sessions || !all.sessions[A]);
+});
+
+test("car sign-in codes: only for a car with no name, last 10 minutes, and are cleared", async () => {
+  const { core, db, clock, me } = await carKeptWithNumber();
+  await assert.rejects(core.startCarSignIn("car1"), (e) => e.reason === "has-account");
+  const { code } = await core.startCarSignIn("car2");
+  // A car that made a new name meanwhile keeps it.
+  await core.createAccount("car2", { handle: "other.car", kind: "aaos" });
+  await assert.rejects(core.pickCarName(me, { code, handle: "mja.car" }), (e) => e.reason === "has-account");
+  const late = await core.startCarSignIn("car3");
+  clock.t += 10 * MIN;
+  await assert.rejects(core.pickCarName(me, { code: late.code, handle: "mja.car" }), (e) => e.reason === "expired");
+  await assert.rejects(core.completeSecure(me, late.code), (e) => e.reason === "expired");
+  await core.releaseUnsecured();
+  assert.equal((await db.ref(`secureCodes/${late.code}`).get()).val(), null);
+  // A sign-in code can't take a phone name back, and a phone's code can't sign a car in.
+  await assert.rejects(core.reclaimName("p9", { code, handle: "mja.car" }), (e) => e.reason === "expired");
+});
+
 // ---- Share requests (written by the car straight to the database) ----------------------------
 
 test("a share request starts and stops this drive, answers once, and refuses stale or foreign requests", async () => {

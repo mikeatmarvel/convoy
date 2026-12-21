@@ -181,11 +181,12 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
         val followers = ConvoyBackend.followers.value.size
         val list = ItemList.Builder()
             .addItem(
+                // This car's @name: the driver's name, the number that keeps it, and Sign out.
                 Row.Builder()
-                    .setTitle(carContext.getString(R.string.your_name))
+                    .setTitle(ConvoyBackend.profile.value?.at ?: carContext.getString(R.string.your_name))
                     .addText(listOfNotNull(name.first, name.last).joinToString(" ").ifBlank { carContext.getString(R.string.name_not_added) })
                     .setBrowsable(true)
-                    .setOnClickListener(ParkedOnlyOnClickListener.create { Onboarding.editName(carContext) })
+                    .setOnClickListener { screenManager.push(NameScreen(carContext)) }
                     .build()
             )
             .apply {

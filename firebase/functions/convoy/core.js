@@ -10,7 +10,8 @@
  * Paths (see database.rules.json for who can read what):
  *   handles/{handleKey}           acct                                    server only
  *   profiles/{acct}               { handle, driverFirst, followers, following }   any signed-in user
- *   accounts/{acct}               { handle, createdAt, secureBy | securedAt+phone, lastActiveAt, activeDriver }
+ *   accounts/{acct}               { handle, kind, createdAt, secureBy | securedAt+phone, lastActiveAt, activeDriver }
+ *                                 kind "aaos": a car's name, which only ever goes to a car
  *   vehicle/{acct}                { make, model, year, source }
  *   drivers/{acct}/{driverId}     { first, last }
  *   devices/{uid}                 { acct, kind }          accountDevices/{acct}/{uid} { kind, linkedAt }
@@ -177,7 +178,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     const driverId = newId();
     await db.ref().update({
       [`accounts/${acct}`]: {
-        handle: n.handle, createdAt: t, secureBy: t + LIMITS.secureMs, lastActiveAt: t, activeDriver: driverId,
+        handle: n.handle, kind, createdAt: t, secureBy: t + LIMITS.secureMs, lastActiveAt: t, activeDriver: driverId,
       },
       [`profiles/${acct}`]: { handle: n.handle, driverFirst: first || null, followers: 0, following: 0 },
       [`vehicle/${acct}`]: cleanVehicle(input.vehicle, t),
@@ -297,6 +298,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     const t = now();
     const entry = await val(`secureCodes/${code}`);
     if (!entry || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That took too long. Show a new code in the car.");
+    if (entry.carSignIn) return { signIn: true, names: await carNamesOf(who) };
     const account = await val(`accounts/${entry.acct}`);
     if (!account) throw new ConvoyError("not-found", "released", "That name went back to being free. Choose it again in the car.");
     const phoneKey = phoneKeyOf(who.phone);
@@ -331,7 +333,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     const owned = Object.keys((await val(`phones/${phoneKey}`)) || {});
     const rows = await Promise.all(owned.map(async (acct) => {
       const [account, inCar] = await Promise.all([val(`accounts/${acct}`), livesInCar(acct)]);
-      return account && account.securedAt && !inCar ? account.handle : null;
+      return account && account.securedAt && !inCar && account.kind !== "aaos" ? account.handle : null;
     }));
     const names = rows.filter(Boolean).sort();
     if (!names.length) {
@@ -350,6 +352,19 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   const livesInCar = async (acct) =>
     Object.values((await val(`accountDevices/${acct}`)) || {}).some((d) => d && d.kind === "aaos");
 
+  /** A car's name: made in a car, or in one now. It only ever goes to a car, never to a phone. */
+  const isCarName = async (acct) => (await val(`accounts/${acct}/kind`)) === "aaos" || (await livesInCar(acct));
+
+  /** The car names this verified number keeps, sorted. */
+  async function carNamesOf(who) {
+    const owned = Object.keys((await val(`phones/${phoneKeyOf(who.phone)}`)) || {});
+    const rows = await Promise.all(owned.map(async (acct) => {
+      const account = await val(`accounts/${acct}`);
+      return account && account.securedAt && (await isCarName(acct)) ? account.handle : null;
+    }));
+    return rows.filter(Boolean).sort();
+  }
+
   /**
    * Then this device takes the name, people and all. The phone it was on before lets go of it, and
    * any sharing from there stops: nobody sees the new phone until its owner shares again.
@@ -361,7 +376,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     if (!entry || !entry.phoneKey || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That took too long. Try again.");
     const n = normalizeHandle(input.handle);
     const acct = n.ok && (await val(`handles/${handleKey(n.handle)}`));
-    if (!acct || !(await val(`phones/${entry.phoneKey}/${acct}`)) || (await livesInCar(acct))) {
+    if (!acct || !(await val(`phones/${entry.phoneKey}/${acct}`)) || (await isCarName(acct))) {
       throw new ConvoyError("permission-denied", "not-yours", "That name isn't kept with this number.");
     }
     const device = await db.ref(`devices/${uid}`).transaction((cur) => (
@@ -380,6 +395,83 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     for (const d of others) { updates[`devices/${d}`] = null; updates[`accountDevices/${acct}/${d}`] = null; }
     await db.ref().update(updates);
     return { acct, handle: n.handle };
+  }
+
+  // ---- Signing a car out and in ---------------------------------------------------------------
+  //
+  // A car's @name stays kept with its phone number when the car signs out, so it can sign in again
+  // (this car or another) by scanning a QR code with that phone. The name is on one car at a time.
+
+  /** A code (and its link) for a car with no name to show as a QR code: "Sign in with your phone". */
+  async function startCarSignIn(uid) {
+    const d = await val(`devices/${uid}`);
+    if (d && d.acct) throw new ConvoyError("already-exists", "has-account", "Sign out first.");
+    await rateLimit(uid, "secure");
+    const t = now();
+    for (let i = 0; i < 5; i++) {
+      const code = makeCode();
+      const tx = await db.ref(`secureCodes/${code}`).transaction((cur) => (cur ? undefined : { carSignIn: uid, expiresAt: t + LIMITS.secureMs }));
+      if (tx.committed) return { code, url: SECURE_URL + code + "?in" };
+    }
+    throw new ConvoyError("unavailable", "try-again", "Try again.");
+  }
+
+  /**
+   * From the web page, after the number is verified: puts one of the number's car names on the car
+   * that showed the code. Another car that had it lets go, and any sharing from there stops.
+   * @param {{uid: string, phone: string|undefined}} who
+   */
+  async function pickCarName(who, input = {}) {
+    if (!who || !who.phone) throw new ConvoyError("unauthenticated", "phone-required", "Add your phone number first.");
+    const t = now();
+    const code = String(input.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const entry = code && (await val(`secureCodes/${code}`));
+    if (!entry || !entry.carSignIn || entry.expiresAt <= t) throw new ConvoyError("not-found", "expired", "That took too long. Show a new code in the car.");
+    const n = normalizeHandle(input.handle);
+    const acct = n.ok && (await val(`handles/${handleKey(n.handle)}`));
+    const account = acct && (await val(`accounts/${acct}`));
+    if (!account || !account.securedAt || !(await val(`phones/${phoneKeyOf(who.phone)}/${acct}`)) || !(await isCarName(acct))) {
+      throw new ConvoyError("permission-denied", "not-yours", "That name isn't kept with this number.");
+    }
+    const car = entry.carSignIn;
+    const device = await db.ref(`devices/${car}`).transaction((cur) => (
+      cur && cur.acct !== acct ? undefined : { acct, kind: "aaos", linkedAt: t }));
+    if (!device.committed) throw new ConvoyError("already-exists", "has-account", "That car already has a name. Sign out there first.");
+
+    const others = Object.keys((await val(`accountDevices/${acct}`)) || {}).filter((d) => d !== car);
+    const session = await val(`sessions/${acct}`);
+    if (session && session.publisher !== car) await endSession(acct, "moved");
+    const updates = {
+      [`accountDevices/${acct}/${car}`]: { kind: "aaos", linkedAt: t },
+      [`accounts/${acct}/kind`]: "aaos",
+      [`accounts/${acct}/lastActiveAt`]: t,
+      [`shareRequests/${acct}`]: null, [`shareResults/${acct}`]: null,
+      [`secureCodes/${code}`]: null,
+    };
+    for (const d of others) { updates[`devices/${d}`] = null; updates[`accountDevices/${acct}/${d}`] = null; }
+    await db.ref().update(updates);
+    return { handle: account.handle };
+  }
+
+  /**
+   * The car lets go of its @name. The name, its people and its settings stay, kept with the phone
+   * number, ready to sign in again. Sharing from the car stops. A name that isn't kept with a number
+   * yet can't sign out: it would be lost, so the car asks to keep it first.
+   */
+  async function signOut(uid) {
+    const d = await val(`devices/${uid}`);
+    if (!d || !d.acct) return { signedOut: true };
+    const acct = d.acct;
+    const account = (await val(`accounts/${acct}`)) || {};
+    if (!account.securedAt) throw new ConvoyError("failed-precondition", "not-secured", "Keep your @name first.");
+    if ((await val(`sessions/${acct}`)) || (await activeGrantCount(acct)) > 0) await endSession(acct, "signed-out", "revoked");
+    await db.ref().update({
+      [`devices/${uid}`]: null,
+      [`accountDevices/${acct}/${uid}`]: null,
+      [`accounts/${acct}/kind`]: d.kind === "aaos" ? "aaos" : (account.kind || null),
+      [`shareRequests/${acct}`]: null, [`shareResults/${acct}`]: null,
+    });
+    return { signedOut: true };
   }
 
   /**
@@ -467,7 +559,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     const released = [];
     const updates = {};
     // Codes from findNames that nobody used.
-    for (const [code, c] of Object.entries(codes || {})) if (c && c.phoneKey && c.expiresAt <= t) updates[`secureCodes/${code}`] = null;
+    for (const [code, c] of Object.entries(codes || {})) if (c && (c.phoneKey || c.carSignIn) && c.expiresAt <= t) updates[`secureCodes/${code}`] = null;
     for (const [acct, a] of Object.entries(accounts || {})) {
       if (!a || a.securedAt) continue;
       const sharing = !!(sessions && sessions[acct]);
@@ -930,7 +1022,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, reclaimName, deleteAccount, releaseAccount, releaseUnsecured,
+    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, reclaimName, startCarSignIn, pickCarName, signOut, deleteAccount, releaseAccount, releaseUnsecured,
   };
 }
 

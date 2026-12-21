@@ -214,6 +214,15 @@ object Onboarding {
                         .setOnClickListener(ParkedOnlyOnClickListener.create { go(carContext, Step.HANDLE) })
                         .build()
                 )
+                .addAction(
+                    // An @name kept with a phone number (signed out here, or from another car).
+                    Action.Builder().setTitle(carContext.getString(R.string.signin_have_name))
+                        .setOnClickListener {
+                            screenManager.pop()
+                            screenManager.push(CarSignInScreen(carContext))
+                        }
+                        .build()
+                )
                 .build()
     }
 
