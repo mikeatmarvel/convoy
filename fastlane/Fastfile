@@ -9,6 +9,7 @@
 #   bundle exec fastlane android promote             automotive:internal → automotive:production (staged 20%)
 #   bundle exec fastlane android listing             upload listing text, icon, feature graphic, phone screenshots
 #   bundle exec fastlane android check               validate the key and listing without changing anything
+#   bundle exec fastlane android screenshots         car screenshots from a running AAOS emulator + phone images (no upload)
 
 default_platform(:android)
 
@@ -101,6 +102,44 @@ platform :android do
       skip_upload_apk: true,
       skip_upload_changelogs: true
     )
+  end
+
+  desc "Take the store screenshots on a running Android Automotive emulator, then frame them as the phone screenshots and feature graphic. Uploads nothing. Options: phone:false (car shots only)"
+  lane :screenshots do |options|
+    # A debug build that only talks to the local Firebase emulators (see automotive/build.gradle.kts).
+    gradle(task: ":automotive:assemble", build_type: "Screenshots")
+    # The iPhone app's local backend script: same rules and functions, its own ports. It runs the
+    # capture script against the emulators, with simulated people sharing, then stops them.
+    sh(File.expand_path("../ios-native/tools/emulators.sh"), "node #{File.expand_path('../tools/car-screenshots.js').shellescape}")
+    UI.success("Car screenshots are in store/car-screenshots/. Upload them in Play Console (the Play API can't).")
+    next if options[:phone].to_s == "false"
+
+    render = File.expand_path("../store/assets-src/render.py")
+    out = File.expand_path("../store/assets-src/out")
+    images = File.expand_path("metadata/android/en-US/images")
+    begin
+      sh("python3", render, "phone")
+      sh("python3", render, "feature")
+    rescue => e
+      UI.important("Couldn't render the phone images (#{e.message.lines.first&.strip}). See store/assets-src/render.py for what it needs.")
+      next
+    end
+    phones = Dir[File.join(out, "phone-1080x1920", "*.png")].sort
+    unless phones.empty?
+      Dir[File.join(images, "phoneScreenshots", "*.png")].each { |f| File.delete(f) }
+      phones.each { |f| FileUtils.cp(f, File.join(images, "phoneScreenshots", File.basename(f))) }
+    end
+    feature = File.join(out, "feature-graphic", "feature-graphic-2048x1000.png")
+    if File.exist?(feature)
+      target = File.join(images, "featureGraphic.png")
+      # Play wants exactly 1024x500 with no transparency.
+      begin
+        sh("magick", feature, "-resize", "1024x500!", "-alpha", "off", target)
+      rescue
+        sh("sips", "-z", "500", "1024", feature, "--out", target)
+      end
+    end
+    UI.success("Phone screenshots and feature graphic updated in fastlane/metadata. `fastlane android listing` uploads them.")
   end
 
   desc "Check the service account key and listing without changing anything"

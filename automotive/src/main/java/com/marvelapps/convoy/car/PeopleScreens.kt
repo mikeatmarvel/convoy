@@ -48,7 +48,7 @@ private val CarContext.brand get() = CarColor.createCustom(ConvoyTokens.BRAND, C
  *    followers. With nothing typed, it suggests people to follow back and people you follow.
  * The car's keyboard works only while parked; the host enforces that.
  */
-class FindScreen(carContext: CarContext) : Screen(carContext) {
+class FindScreen(carContext: CarContext, initialQuery: String = "") : Screen(carContext) {
     private var query = ""
     private val cache = HashMap<String, List<ConvoyBackend.IndexHit>>()
     private var fetchJob: Job? = null
@@ -60,6 +60,7 @@ class FindScreen(carContext: CarContext) : Screen(carContext) {
                     .collect { invalidate() }
             }
         }
+        if (initialQuery.isNotEmpty()) onType(initialQuery)
     }
 
     override fun onGetTemplate(): Template {

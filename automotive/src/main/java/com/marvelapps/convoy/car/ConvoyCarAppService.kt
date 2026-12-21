@@ -41,6 +41,11 @@ class ConvoySession : Session() {
         return HomeScreen(carContext).also { home = it }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        StoreScenes.handle(intent, carContext, carContext.getCarService(ScreenManager::class.java),
+            (carContext.applicationContext as ConvoyApp).appScope)
+    }
+
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
         home?.onDayNightChanged()
     }

@@ -5,6 +5,7 @@ Usage: python3 render.py [car|phone|feature|all]
 Needs: pip install playwright && playwright install chromium; fonts/PJS.woff2 = Plus Jakarta Sans
 (npm @fontsource-variable/plus-jakarta-sans, files/plus-jakarta-sans-latin-wght-normal.woff2); ImageMagick to strip alpha for Play.
 """
+import base64
 import pathlib
 import sys
 
@@ -226,15 +227,26 @@ CAR_SHOTS = [
 # Phone-sized store screenshots: the car screens, captioned, inside a car-display frame.
 # (Convoy is a car app; these show the car, not a phone app.)
 PHONE_SHOTS = [
-    ("1-map", "Share your drive. Only with who you choose", car_home),
-    ("2-share", "This drive or 1 hour. Then it stops", car_share),
-    ("3-sharing-with", "See who can see you. Stop anyone, any time", car_sharing_with),
-    ("4-find", "Find cars by @name", car_find),
-    ("5-invite", "Nobody sees you until they accept", car_invite),
+    ("1-map", "See your people on the road", car_home),
+    ("2-share", "You pick who can see you", car_share),
+    ("3-sharing-with", "Always know who sees you", car_sharing_with),
+    ("4-find", "Find people by @name", car_find),
+    ("5-invite", "Nobody sees you unless you share", car_invite),
 ]
+# Real car screens from tools/car-screenshots.js, used instead of the drawn ones when present.
+CAPTURED = ROOT.parent / "car-screenshots"
+CAPTURED_NAME = {"1-map": "1-map", "2-share": "3-share", "3-sharing-with": "2-sharing-with", "4-find": "4-find", "5-invite": "5-invite"}
 
 
-def phone_marketing(caption, screen_fn, w, h):
+def car_screen(name, screen_fn, w, h):
+    shot = CAPTURED / f"car-landscape-{CAPTURED_NAME.get(name, name)}.png"
+    if shot.exists():
+        data = base64.b64encode(shot.read_bytes()).decode()  # inline: set_content pages can't load file:// images
+        return f'<img src="data:image/png;base64,{data}" style="display:block;width:{w}px;height:{h}px">'
+    return screen_fn(w, h)
+
+
+def phone_marketing(caption, screen_html, w, h):
     """A captioned store screenshot: brand background, caption, the car screen in a car-display bezel."""
     sw, sh = 1024, 768
     frame_w = w * 0.9
@@ -243,7 +255,7 @@ def phone_marketing(caption, screen_fn, w, h):
       <div style="position:absolute;left:{w*0.08}px;right:{w*0.08}px;top:{h*0.08}px;font:800 {w*0.075}px/1.18 var(--ui);color:#fff;text-align:center;letter-spacing:-.01em">{caption}</div>
       <div style="position:absolute;left:{(w-frame_w)/2}px;top:{h*0.27}px;width:{frame_w}px;height:{sh*scale+16}px;border-radius:{w*0.04}px;background:#0E1013;padding:8px;box-shadow:0 20px 60px rgba(0,0,0,.35)">
         <div style="width:{sw*scale}px;height:{sh*scale}px;border-radius:{w*0.03}px;overflow:hidden">
-          <div style="width:{sw}px;height:{sh}px;transform-origin:0 0;transform:scale({scale})">{screen_fn(sw, sh)}</div></div></div>
+          <div style="width:{sw}px;height:{sh}px;transform-origin:0 0;transform:scale({scale})">{screen_html}</div></div></div>
       <div style="position:absolute;left:0;right:0;bottom:{h*0.07}px;text-align:center;font:600 {w*0.04}px/1.3 var(--ui);color:rgba(255,255,255,.85)">For cars with Google built-in</div></div>"""
 
 
@@ -255,11 +267,11 @@ def feature():
       <div style="position:absolute;left:60px;top:104px;width:390px">
         <div style="display:flex;align-items:center;gap:20px"><div style="width:84px;height:84px;border-radius:22px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.25)">{ICON}</div>
           <div style="font:800 64px/1 var(--ui);color:#fff;letter-spacing:-.02em">Convoy</div></div>
-        <div style="font:700 32px/1.2 var(--ui);color:#fff;margin-top:28px">Share your drive. Only with who you choose.</div>
-        <div style="font:500 19px/1.4 var(--ui);color:rgba(255,255,255,.85);margin-top:14px">Right on your car's screen. Ends when the drive does.</div></div>
+        <div style="font:700 32px/1.2 var(--ui);color:#fff;margin-top:28px">Your people, on the road.</div>
+        <div style="font:500 19px/1.4 var(--ui);color:rgba(255,255,255,.85);margin-top:14px">On your car's screen. Shared only with people you pick.</div></div>
       <div style="position:absolute;right:44px;top:{(500 - sh*scale - 16)/2}px;width:{sw*scale+16}px;height:{sh*scale+16}px;border-radius:22px;background:#0E1013;padding:8px;box-shadow:0 18px 50px rgba(0,0,0,.4)">
         <div style="width:{sw*scale}px;height:{sh*scale}px;border-radius:14px;overflow:hidden">
-          <div style="width:{sw}px;height:{sh}px;transform-origin:0 0;transform:scale({scale})">{car_home(sw, sh)}</div></div></div></div>"""
+          <div style="width:{sw}px;height:{sh}px;transform-origin:0 0;transform:scale({scale})">{car_screen('1-map', car_home, sw, sh)}</div></div></div></div>"""
 
 
 # ---------------------------------------------------------------- render
@@ -288,7 +300,7 @@ def main(which):
                 for old in (OUT / folder).glob("*.png"):
                     old.unlink()
                 for name, cap, fn in PHONE_SHOTS:
-                    shoot(pg, phone_marketing(cap, fn, w, h), OUT / folder / f"{folder.split('-')[0]}-{name}.png", w, h)
+                    shoot(pg, phone_marketing(cap, car_screen(name, fn, 1024, 768), w, h), OUT / folder / f"{folder.split('-')[0]}-{name}.png", w, h)
         if which in ("feature", "all"):
             pg = b.new_page(device_scale_factor=2)
             shoot(pg, feature(), OUT / "feature-graphic" / "feature-graphic-2048x1000.png", 1024, 500)

@@ -1,32 +1,35 @@
-Heading out? Let the people waiting for you see where you are, for this drive only. Right from your car's screen.
+Your people, on the road.
 
-Convoy gives your car its own @name, like @antaranfamily. Find friends and family by their @name, follow each other, and share your location when you choose. When the drive ends, sharing ends with it.
+Convoy puts the people you care about on your car's screen, and lets them see you only when you choose to share.
 
-SHARE THE DRIVE, NOT YOUR LIFE
-• Tap Share location, pick who, and choose This drive or 1 hour
-• Sharing starts off every time you get in. Nothing is shared until you share
-• It stops on its own when the drive ends or the hour is up
-• "Sharing with 3" always shows who can see you. Stop one person or everyone in one tap
+NAME THIS CAR
+• Give your car its own @name, like @bluevan, and add a first name if you like
+• Your last name and car details stay private
+• Scan a code with your phone to keep @bluevan yours. Your number is never shown or searchable
 
-SEE WHO'S SHARING WITH YOU
+SHARING IS ON OR OFF
+• Tap ▶ to share and ■ to stop. Sharing stays on until you stop it
+• Pick who can see you: everyone, or only some people
+• "Sharing with 2" always tells you who sees you
+• Stop sharing with one person, or with everyone, in one tap
+
+SEE YOUR PEOPLE
 • Everyone sharing with you, live on the map
 • Live, "Updated 4 min ago" or Offline, so an old spot never looks current
-• See whether a position comes from the car or a phone
-• Fold the list away for a full-screen map while you drive
+• Pick your pin color so your people know which one is you
+• Use your car's map or Convoy's own
 
-FOLLOWING IS NOT SHARING
-• Find cars by @name and follow them
-• Following never shows anyone's location, in either direction
-• Someone you don't follow back has to accept before they see you
-• Someone shared with you? Share yours back with one tap, or don't
+FOLLOWING ISN'T SHARING
+• Find people by @name or first name and follow them
+• Following never shows anyone where you are
+• When someone wants to share with you, you choose whether to see them. They don't see you unless you share back
 
 YOU'RE IN CONTROL
-• Only your first name is shown. Your last name and car details stay private
-• Block anyone in two taps: sharing stops both ways at once
-• Report @names that don't belong
-• No location history. Convoy keeps only where you are now, and deletes it when sharing ends
+• Block anyone: sharing stops both ways at once
+• Report an @name that doesn't belong
+• No location history. Convoy keeps only where you are now, and deletes it when you stop sharing
 
 MADE FOR THE ROAD
-Big, simple screens built for cars with Google built-in. Typing only happens while parked, and stopping a share is always one tap.
+Big, simple screens for cars with Google built-in. Starting or stopping a share is always one tap.
 
-Set up in a minute: open Convoy in your car, choose your @name, and you're ready.
+Set up in a minute: open Convoy in your car, name this car, and you're ready.

@@ -4,6 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.provider.Settings
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.auth
+import com.google.firebase.functions.functions
 import com.google.firebase.database.database
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +22,32 @@ class ConvoyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         deviceKey = hashedDeviceKey()
+        if (BuildConfig.EMULATOR_HOST.isNotEmpty()) useLocalEmulators(BuildConfig.EMULATOR_HOST)
         // Keep last-known pins and queue location writes while the car has no signal (garages, tunnels).
         Firebase.database.setPersistenceEnabled(true)
         MapLibre.getInstance(this)
         com.marvelapps.convoy.data.ServerClock.start()
         com.marvelapps.convoy.net.Connectivity.start(this)
         com.marvelapps.convoy.data.Diagnostics.start(this, appScope)
+    }
+
+    /**
+     * Screenshots build only: the same app, on the local Firebase emulators (project demo-convoy,
+     * the ports in ios-native/tools/emulators.sh). FirebaseInitProvider is removed from that build's
+     * manifest, so Firebase starts here, before anything touches it.
+     */
+    private fun useLocalEmulators(host: String) {
+        val real = FirebaseOptions.fromResource(this) ?: error("google-services.json values missing")
+        val local = FirebaseOptions.Builder(real)
+            .setProjectId("demo-convoy")
+            .setApiKey("AIzaSyLOCAL-EMULATOR-ONLY-0000000000000")
+            // Straight at the emulator, namespace in the URL (as friends.js does): with a
+            // *.firebaseio.com URL and useEmulator, the emulator drops the car's connection.
+            .setDatabaseUrl("http://$host:9010?ns=demo-convoy")
+            .build()
+        FirebaseApp.initializeApp(this, local)
+        Firebase.auth.useEmulator(host, 9109)
+        Firebase.functions.useEmulator(host, 5011)
     }
 
     /**

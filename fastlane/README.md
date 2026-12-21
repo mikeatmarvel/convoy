@@ -47,6 +47,14 @@ Promote the current internal build to production, staged
 
 Upload the store listing: text, icon, feature graphic and phone screenshots
 
+### android screenshots
+
+```sh
+[bundle exec] fastlane android screenshots
+```
+
+Take the store screenshots on a running Android Automotive emulator, then frame them as the phone screenshots and feature graphic. Uploads nothing. Options: phone:false (car shots only)
+
 ### android check
 
 ```sh

@@ -206,7 +206,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                     .addText(pinColorName())
                     .setImage(
                         MapPins.swatch(ConvoyBackend.profile.value?.handle, myColor()),
-                        Row.IMAGE_TYPE_ICON,
+                        Row.IMAGE_TYPE_SMALL, // an ICON is tinted one color by the host: the swatch went white
                     )
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(PinColorScreen(carContext)) }
@@ -303,7 +303,7 @@ class PinColorScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(name)
                     .apply { if (selected) addText(carContext.getString(R.string.pin_color_current)) }
-                    .setImage(MapPins.swatch(handle, android.graphics.Color.parseColor(hex)), Row.IMAGE_TYPE_ICON)
+                    .setImage(MapPins.swatch(handle, android.graphics.Color.parseColor(hex)), Row.IMAGE_TYPE_SMALL) // not ICON: tinted
                     .setOnClickListener {
                         if (selected) return@setOnClickListener
                         // App scope: this screen closes right away, the change finishes anyway.

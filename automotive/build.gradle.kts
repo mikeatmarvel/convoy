@@ -60,6 +60,9 @@ android {
         versionCode = convoyVersionCode
         versionName = convoyVersionName
         buildConfigField("String", "CLAIM_BASE_URL", "\"$claimBaseUrl\"")
+        // Set only by the "screenshots" build type below.
+        buildConfigField("String", "EMULATOR_HOST", "\"\"")
+        buildConfigField("boolean", "STORE_SCENES", "false")
     }
 
     buildFeatures { buildConfig = true }
@@ -76,6 +79,15 @@ android {
     }
 
     buildTypes {
+        // Store screenshots (fastlane android screenshots): a debug build that talks only to the
+        // local Firebase emulators on the host (10.0.2.2 from an Android emulator) and accepts
+        // adb intents that open a given screen (car/StoreScenes.kt). Never uploaded.
+        create("screenshots") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
+            buildConfigField("boolean", "STORE_SCENES", "true")
+        }
         release {
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
             // R8 shrinks the libraries and writes mapping.txt, which Play uses to deobfuscate
