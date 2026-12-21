@@ -480,7 +480,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
             return
         }
         if (!Connectivity.online.value) CarToast.makeText(carContext, R.string.share_when_online, CarToast.LENGTH_LONG).show()
-        askNotificationsOnce(carContext)
+        askAfterShare(carContext, screenManager)
         doInvalidate(signature())
     }
 

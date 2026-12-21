@@ -372,7 +372,7 @@ class ShareScreen(
         lifecycleScope.launch {
             if (on) {
                 when (runCatching { ConvoyBackend.startShare(listOf(acct))[acct] }.getOrNull()) {
-                    "active" -> { LocationShareService.start(carContext); askNotificationsOnce(carContext) }
+                    "active" -> { LocationShareService.start(carContext); askAfterShare(carContext, screenManager) }
                     "invited" -> {
                         LocationShareService.start(carContext)
                         CarToast.makeText(carContext, carContext.getString(R.string.waiting_for, joinNames(carContext, listOf(acct))), CarToast.LENGTH_SHORT).show()

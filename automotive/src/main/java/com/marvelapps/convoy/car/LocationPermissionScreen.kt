@@ -27,8 +27,8 @@ import com.marvelapps.convoy.location.LocationShareService
  * Location permission, following Apple's Human Interface Guidelines for privacy prompts:
  *  - Ask in context: only after the driver adds this car to an account (the moment sharing becomes
  *    useful), or when they tap the location row on the map. Never on launch.
- *  - One permission per ask. "While using" first; "all the time" is a separate, later ask the
- *    driver starts from the map row. Notifications are not bundled in.
+ *  - One permission per ask. "While using" first; "all the time" is a separate, later ask, offered
+ *    once right after the first share starts (see [askAfterShare]). Notifications are not bundled in.
  *  - One short explanation, then Android's own dialog. "Not now" is respected: no repeat prompts,
  *    just a quiet row on the map.
  *  - Once Android stops showing its dialog (denied twice), offer "Open Settings" instead.
@@ -118,6 +118,7 @@ object LocationConsent {
     enum class Step { FOREGROUND, BACKGROUND, DONE }
 
     private const val PREFS = "consent"
+    private const val KEY_BG_OFFERED = "bg_offered"
 
     fun nextStep(ctx: Context): Step = when {
         !granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION) -> Step.FOREGROUND
@@ -127,6 +128,18 @@ object LocationConsent {
 
     /** Android stops showing its dialog after two denials; from then on only Settings can change it. */
     fun isBlocked(ctx: Context, background: Boolean): Boolean = denials(ctx, background) >= 2
+
+    /**
+     * True once: the first time a share has started and "all the time" isn't granted yet.
+     * Declined or not, it's never offered again on its own; Settings can still turn it on.
+     */
+    fun offerBackgroundOnce(ctx: Context): Boolean {
+        if (nextStep(ctx) != Step.BACKGROUND) return false
+        val p = prefs(ctx)
+        if (p.getBoolean(KEY_BG_OFFERED, false)) return false
+        p.edit().putBoolean(KEY_BG_OFFERED, true).apply()
+        return true
+    }
 
     fun recordDenial(ctx: Context, background: Boolean) {
         val p = prefs(ctx)
@@ -139,4 +152,16 @@ object LocationConsent {
 
     private fun granted(ctx: Context, perm: String) =
         ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
+}
+
+/**
+ * Right after a share starts: the first time, offer to keep sharing when Convoy is closed
+ * ("Allow all the time"); otherwise ask once for notifications. One ask at a time, never both.
+ */
+fun askAfterShare(carContext: CarContext, screenManager: androidx.car.app.ScreenManager) {
+    if (LocationConsent.offerBackgroundOnce(carContext)) {
+        screenManager.push(LocationPermissionScreen(carContext))
+    } else {
+        askNotificationsOnce(carContext)
+    }
 }
