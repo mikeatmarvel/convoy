@@ -349,6 +349,19 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
     throw new ConvoyError("unavailable", "try-again", "Try again.");
   }
 
+  /**
+   * The person's other phone names kept with the same number, so search can leave them out: you
+   * don't add yourself. Cars stay findable, so a phone can still add its own car.
+   */
+  async function myOtherNames(uid) {
+    const { acct: me } = await accountOf(uid);
+    const phone = await val(`accounts/${me}/phone`);
+    if (!phone) return { accts: [] };
+    const owned = Object.keys((await val(`phones/${phoneKeyOf(phone)}`)) || {}).filter((a) => a !== me);
+    const kept = await Promise.all(owned.map(async (a) => ((await livesInCar(a)) ? null : a)));
+    return { accts: kept.filter(Boolean).sort() };
+  }
+
   const livesInCar = async (acct) =>
     Object.values((await val(`accountDevices/${acct}`)) || {}).some((d) => d && d.kind === "aaos");
 
@@ -1022,7 +1035,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone }
   return {
     checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
-    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, reclaimName, startCarSignIn, pickCarName, signOut, deleteAccount, releaseAccount, releaseUnsecured,
+    onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, myOtherNames, reclaimName, startCarSignIn, pickCarName, signOut, deleteAccount, releaseAccount, releaseUnsecured,
   };
 }
 
