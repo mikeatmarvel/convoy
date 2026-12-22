@@ -3,10 +3,11 @@
 #
 #   bundle exec fastlane ios test                run the tests against local Firebase emulators
 #   bundle exec fastlane ios build               signed App Store build in build/fastlane/, nothing uploaded
+#   bundle exec fastlane ios version number:1.0.2  set the app's version for the next release (edits the project)
 #   bundle exec fastlane ios beta                build and upload to TestFlight (internal testers)
 #   bundle exec fastlane ios check               check the App Store Connect key, changing nothing
 #   bundle exec fastlane ios listing_check       check the App Store text, links and pictures, changing nothing
-#   bundle exec fastlane ios listing             send them to App Store Connect (never submits for review)
+#   bundle exec fastlane ios listing             send them to App Store Connect, making the new version if needed (never submits)
 #   bundle exec fastlane ios free_everywhere     price: free, countries: all of them (first-time setup)
 #   bundle exec fastlane ios privacy             send the App Privacy answers (signs in with your Apple ID)
 #   bundle exec fastlane ios submit              submit the newest build for App Store review. Options: build_number:8
@@ -32,6 +33,16 @@ platform :ios do
   desc "Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1"
   lane :build do |options|
     archive(options, options[:build_number] || next_build_number)
+  end
+
+  desc "Set the version for the next release, in project.yml and the Xcode project. Options: number:1.0.2"
+  lane :version do |options|
+    number = options[:number].to_s
+    UI.user_error!("Give the new version, like: number:1.0.2") unless number.match?(/\A\d+\.\d+\.\d+\z/)
+    yml = File.expand_path("../project.yml", __dir__)
+    File.write(yml, File.read(yml).sub(/MARKETING_VERSION: "[^"]*"/, %(MARKETING_VERSION: "#{number}")))
+    increment_version_number(version_number: number, xcodeproj: PROJECT)
+    UI.success("Version is now #{number}. Next: beta, listing, submit.")
   end
 
   desc "Build and upload to TestFlight. Options: build_number:12 version:1.0.1"
@@ -62,7 +73,8 @@ platform :ios do
       api_key: asc_key, force: options[:yes] ? true : false, # without yes:true it shows a preview and asks
       metadata_path: "fastlane/metadata", screenshots_path: "fastlane/screenshots", overwrite_screenshots: true,
       app_rating_config_path: "fastlane/age_rating.json", app_review_information: review_information,
-      skip_binary_upload: true, skip_app_version_update: true, submit_for_review: false,
+      app_version: get_version_number(xcodeproj: PROJECT, target: "Convoy"), # makes or renames the version being prepared
+      skip_binary_upload: true, submit_for_review: false,
       run_precheck_before_submit: false
     )
     UI.important("Still by hand in App Store Connect: App Privacy answers, the build, and Submit for Review.")
