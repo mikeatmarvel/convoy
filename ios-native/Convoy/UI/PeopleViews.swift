@@ -20,8 +20,10 @@ private struct PeopleList: View {
     @Bindable var search: PeopleSearch
     let start: (() -> Void)?
     @Environment(ConvoyStore.self) private var store
+    @Environment(RequestAlerts.self) private var alerts
     @Environment(\.dismiss) private var dismiss
     @State private var searching = false
+    @State private var askingAlerts = false
 
     private var typing: Bool { !PeopleSearch.token(search.query).isEmpty }
 
@@ -49,6 +51,7 @@ private struct PeopleList: View {
             }
         }
         .onAppear { if store.requests.isEmpty, store.people.isEmpty { searching = true } }
+        .sheet(isPresented: $askingAlerts) { AlertsAsk { askingAlerts = false }.presentationDetents([.medium, .large]) }
     }
 
     private var requests: some View {
@@ -82,6 +85,10 @@ private struct PeopleList: View {
             if let at = store.profile?.at {
                 ShareLink(item: "Add me on Convoy. I'm \(at).") { Label("Send someone your @name", systemImage: "square.and.arrow.up") }
                     .accessibilityIdentifier("send-name")
+            }
+            if alerts.canAsk {
+                Button { askingAlerts = true } label: { Label("Know when someone adds you", systemImage: "bell") }
+                    .accessibilityIdentifier("ask-alerts")
             }
         } footer: { if let at = store.profile?.at { Text("You're \(at).") } }
     }

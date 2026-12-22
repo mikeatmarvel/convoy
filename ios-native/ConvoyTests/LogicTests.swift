@@ -32,6 +32,14 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(PinPalette.initials(nil), "?")
     }
 
+    func testOnlyARequestNotificationOpensPeople() {
+        XCTAssertTrue(RequestAlerts.isRequest(["type": "request", "from": "a"]))
+        XCTAssertFalse(RequestAlerts.isRequest(["requestId": "a"]))
+        XCTAssertTrue(RequestAlerts.allows(.authorized))
+        XCTAssertFalse(RequestAlerts.allows(.denied))
+        XCTAssertFalse(RequestAlerts.allows(nil))
+    }
+
     func testDistanceUnits() {
         let us = Locale(identifier: "en_US"), de = Locale(identifier: "de_DE")
         XCTAssertEqual(Format.distance(100, locale: us), "350 ft")

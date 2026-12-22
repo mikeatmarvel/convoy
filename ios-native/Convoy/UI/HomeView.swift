@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @Environment(ConvoyStore.self) private var store
     @Environment(LocationService.self) private var location
+    @Environment(RequestAlerts.self) private var alerts
     @State private var camera: MapCameraPosition = .automatic
     @State private var framed = false
     /// The map shows this phone up close; the button next goes back to everyone.
@@ -44,6 +45,9 @@ struct HomeView: View {
             }
             .onChange(of: sheet == nil && store.isPublisher) { _, on in
                 if on, !explainedKeepsGoing { explainedKeepsGoing = true; sheet = .keepsGoing }
+            }
+            .onChange(of: alerts.openRequests, initial: true) { _, open in
+                if open { alerts.openRequests = false; sheet = .people }
             }
             .onChange(of: store.localFix != nil, initial: true) { _, has in if has, !framed { fit() } }
     }
