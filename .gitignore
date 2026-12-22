@@ -5,6 +5,7 @@ local.properties
 *.iml
 automotive/google-services.json
 firebase/functions/node_modules/
+firebase/voice-test/node_modules/
 app/build/
 app/.dart_tool/
 app/.flutter-plugins*

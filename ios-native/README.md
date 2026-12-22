@@ -114,6 +114,12 @@ The app `com.marvelapps.convoy` must exist in App Store Connect before the first
 - The privacy and support pages are `store/web/`, live at `marvelapps.com/convoy/privacy/` and `/convoy/support/`.
   That site's own repo (`marvelapps`) has a copy in `public/convoy/`. Change both together.
 
+## Siri
+
+"Where is Sarah in Convoy?" and "Who's sharing with me in Convoy?" (`Convoy/Siri`). They're App
+Shortcuts, so they work as soon as the app is installed. Siri asks for the iPhone to be unlocked
+first, and reads from the server each time, so someone who paused is never placed.
+
 ## How it's put together
 
 - `Convoy/Core`: one `ConvoyStore` (account, people, shares) and one `LocationService`, used by both

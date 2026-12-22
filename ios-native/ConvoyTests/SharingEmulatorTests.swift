@@ -119,6 +119,35 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(bea.shared.isEmpty, "nothing leaves the phone after Stop")
     }
 
+    /// Siri's own reader, which asks the server each time.
+    func testSiriSeesOnlyWhoIsSharingNow() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await connect(al, bea)
+        let beas = SharedReader(backend: bea.backend), cys = SharedReader(backend: cy.backend)
+        var seen = try await beas.shared().shared
+        XCTAssertTrue(seen.isEmpty, "added, but not sharing")
+        let known = try await beas.people()
+        XCTAssertEqual(known.map(\.name), ["Al"])
+
+        al.report(fix: fix(42.33, -83.05))
+        try await al.startShare([b])
+        try await wait("Bea sees Al") { bea.shared.first?.lat == 42.33 }
+        let answer = try await beas.shared()
+        XCTAssertEqual(answer.shared.map(\.owner), [a])
+        XCTAssertEqual(Freshness.of(answer.shared[0].ts, now: answer.now), .live)
+        seen = try await cys.shared().shared
+        XCTAssertTrue(seen.isEmpty, "nobody shares with Cy")
+
+        // The open connection sleeps, as it does in the background. Al pauses meanwhile.
+        bea.backend.db.goOffline()
+        try await al.stopShare()
+        XCTAssertFalse(bea.shared.isEmpty, "the sleeping connection still holds the old position")
+        seen = try await beas.shared().shared
+        XCTAssertTrue(seen.isEmpty, "Siri doesn't")
+        bea.backend.db.goOnline()
+    }
+
     func testRevokeOnePersonOnly() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")
         try await connect(al, bea); try await connect(al, cy)
