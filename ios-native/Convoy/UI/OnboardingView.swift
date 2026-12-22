@@ -1,15 +1,16 @@
 import SwiftUI
 
 /// First run: what Convoy is, then name this iPhone, keep the name with a phone number, and last
-/// the location prompt, so people know what they're saying yes to. No email or password: this
+/// the location and notification prompts, so people know what they're saying yes to. No email or password: this
 /// phone is the sign-in, the same as in the car.
 struct OnboardingView: View {
-    private enum Step: Int { case welcome, how, handle, mine, name, keep, location }
+    private enum Step: Int { case welcome, how, handle, mine, name, keep, location, alerts }
 
     /// True from the moment the name is claimed until the last step, which keeps this on screen.
     @Binding var settingUp: Bool
     @Environment(ConvoyStore.self) private var store
     @Environment(LocationService.self) private var location
+    @Environment(RequestAlerts.self) private var alerts
     @State private var step = Step.welcome
     @State private var handle = ""
     @State private var first = ""
@@ -33,16 +34,18 @@ struct OnboardingView: View {
             case .mine:
                 GetNameBackView(wanted: wanted, settingUp: $settingUp, back: { step = .handle }, done: askLocation)
             case .keep: KeepNameView(skippable: true, done: askLocation)
-            case .location: LocationAsk(done: finish)
+            case .location: LocationAsk(done: askAlerts)
+            case .alerts: AlertsAsk(done: finish)
             }
         }
         .background(Color.surface)
         .onChange(of: store.account) { _, a in // the name went back to being free while this waited
-            if a == .none, step == .keep || step == .location { step = .handle; settingUp = false }
+            if a == .none, step == .keep || step == .location || step == .alerts { step = .handle; settingUp = false }
         }
     }
 
-    private func askLocation() { if location.authorization == .notDetermined { step = .location } else { finish() } }
+    private func askLocation() { if location.authorization == .notDetermined { step = .location } else { askAlerts() } }
+    private func askAlerts() { if alerts.canAsk { step = .alerts } else { finish() } }
     private func finish() { settingUp = false }
 
     private var welcome: some View {

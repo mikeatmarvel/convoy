@@ -129,6 +129,8 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.database)
     implementation(libs.firebase.functions)
+    // "Wants to connect" notifications
+    implementation(libs.firebase.messaging)
 
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)

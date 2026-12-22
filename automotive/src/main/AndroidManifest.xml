@@ -76,6 +76,25 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- "Wants to connect" notifications (alerts/RequestAlerts). The car registers only once it has an
+             @name and notifications are allowed, never by itself at first launch. -->
+        <service
+            android:name=".alerts.AlertService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="requests" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_person" />
+
         <!-- Buttons on Convoy's notification (share this drive / 1 hour, +1 hour, stop) -->
         <receiver
             android:name=".location.ShareActionReceiver"

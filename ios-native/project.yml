@@ -31,6 +31,8 @@ targets:
         product: FirebaseDatabase
       - package: Firebase
         product: FirebaseFunctions
+      - package: Firebase
+        product: FirebaseMessaging
       - sdk: CarPlay.framework
       - sdk: MapKit.framework
     settings:
@@ -42,7 +44,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         OTHER_LDFLAGS: ["$(inherited)", "-ObjC"]
-        # Includes CarPlay driving task, which Apple approved for this app (docs/CARPLAY.md).
+        # Push notifications (Xcode switches aps-environment to production for the App Store), and
+        # CarPlay driving task, which Apple approved for this app (docs/CARPLAY.md).
         CODE_SIGN_ENTITLEMENTS: Convoy/Convoy.entitlements
   ConvoyTests:
     type: bundle.unit-test

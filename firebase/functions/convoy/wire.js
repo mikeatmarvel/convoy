@@ -12,7 +12,7 @@ let core;
 function getCore() {
   if (!core) {
     const db = admin.database();
-    core = makeCore({ db, newId: () => db.ref().push().key, forgetPhone });
+    core = makeCore({ db, newId: () => db.ref().push().key, forgetPhone, push });
   }
   return core;
 }
@@ -30,6 +30,28 @@ async function forgetPhone(phone) {
   const inPhoneApp = await Promise.all(["users", "userCircles", "owners", "visibleTo"]
     .map(async (p) => (await admin.database().ref(`${p}/${user.uid}`).get()).exists()));
   if (!inPhoneApp.includes(true)) await admin.auth().deleteUser(user.uid);
+}
+
+const GONE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
+
+/**
+ * Sends a notification to iPhones and cars. An iPhone's address is a Firebase installation ID, which
+ * Firebase takes in `tokens` too (its own `fids` field needs firebase-admin 14); a car's is an FCM token.
+ * The tag lets the car app take its notification away once the request is answered.
+ * @returns {Promise<string[]>} the addresses that no longer exist
+ */
+async function push(addresses, { title, body, data }) {
+  if (process.env.FUNCTIONS_EMULATOR === "true") { console.log(`not sent from the emulator: ${title}`); return []; }
+  const res = await admin.messaging().sendEachForMulticast({
+    tokens: addresses, notification: { title, body }, data,
+    apns: { payload: { aps: { sound: "default", threadId: "requests" } } },
+    android: { priority: "high", notification: { tag: `${data.type}-${data.acct}` } },
+  });
+  const codes = res.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
+  // Anything else, such as "messaging/third-party-auth-error" (Apple's push key), needs a look.
+  const odd = codes.filter((c) => c && !GONE.has(c));
+  if (odd.length) console.error(`notification not sent: ${odd.join(", ")}`);
+  return addresses.filter((_, i) => GONE.has(codes[i]));
 }
 
 function uidOf(req) {

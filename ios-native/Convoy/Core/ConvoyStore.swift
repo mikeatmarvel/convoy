@@ -183,6 +183,28 @@ final class ConvoyStore {
     /// The switch beside someone: who sees this phone while sharing, who will when it isn't.
     func seesMe(_ acct: String) -> Bool { isSharing ? grants[acct] != nil || invited[acct] != nil : chosen.contains(acct) }
 
+    // MARK: Notifications
+
+    /// Where the server sends this phone's notifications (RequestAlerts). Nil when they're off.
+    /// Remembered, so that turning them off can take the last one back.
+    var alertAddress: String? {
+        get { defaults.string(forKey: "alertAddress") }
+        set {
+            let old = alertAddress
+            if let old, old != newValue { saveAlertAddress(old, nil) }
+            defaults.set(newValue, forKey: "alertAddress")
+            if let newValue { saveAlertAddress(newValue, true) }
+        }
+    }
+
+    /// Only for a phone with a name: deleting the name deletes the address, and the next name saves it again.
+    private func saveAlertAddress(_ address: String, _ value: Bool?) {
+        guard let uid, account.acct != nil else { return }
+        backend.db.reference(withPath: "fcmTokens/\(uid)/\(address)").setValue(value) { error, _ in
+            if let error { log("Notification address not saved: \(error.localizedDescription)") }
+        }
+    }
+
     // MARK: Plumbing
 
     let backend: Backend
@@ -269,6 +291,7 @@ final class ConvoyStore {
         pending = nil; lastSent = nil
         guard let acct else { account = .none; return }
         account = .ready(acct: acct)
+        if let alertAddress { saveAlertAddress(alertAddress, true) }
         chosen = Set(defaults.stringArray(forKey: "chosen.\(acct)") ?? [])
         // Builds up to 5 kept who was switched off in a list of its own.
         if let off = defaults.stringArray(forKey: "excluded.\(acct)") {

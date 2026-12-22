@@ -632,6 +632,90 @@ test("a phone number's sign-in is deleted only with the last @name it secures", 
   assert.deepEqual(forgotten, ["+13135550123"]);
 });
 
+// ---- "Wants to connect" notifications ----------------------------------------------------------
+
+async function withPush(push) {
+  const db = await makeTestDb();
+  const clock = { t: Date.UTC(2026, 11, 15, 12, 0, 0) };
+  const sent = [];
+  let n = 0;
+  const core = makeCore({
+    db, now: () => clock.t, newId: () => `id${String(++n).padStart(4, "0")}`,
+    push: push || (async (addresses, message) => { sent.push({ addresses, ...message }); return []; }),
+  });
+  const A = await car(core, "uA", "antaranfamily", "Michael", "iphone", { db });
+  const B = await car(core, "uB", "bobsride", "Bob", "iphone", { db });
+  await db.ref("fcmTokens/uB/phoneB").set(true);
+  await db.ref("fcmTokens/uA/phoneA").set(true);
+  return { db, clock, core, sent, A, B };
+}
+
+test("asking to connect notifies the other person's iPhone once, and saying yes notifies nobody", async () => {
+  const { core, sent, A, B, clock } = await withPush();
+  await core.follow("uA", B);
+  assert.deepEqual(sent, [{
+    addresses: ["phoneB"], title: "Michael wants to connect",
+    body: "Open Convoy to approve @antaranfamily or say no thanks.", data: { type: "request", acct: A },
+  }]);
+  // The same request as a share offer, and asking again after a no, stay quiet.
+  assert.equal((await core.startShare("uA", { recipients: [B], scope: "open" })).results[B], "invited");
+  await core.removeFollower("uB", A);
+  await core.follow("uA", B);
+  assert.equal(sent.length, 1);
+  await core.follow("uB", A);
+  assert.equal(sent.length, 1, "yes isn't a request");
+
+  await core.unfollow("uA", B); await core.unfollow("uB", A);
+  clock.t += LIMITS.requestAlertMs;
+  await core.follow("uA", B);
+  assert.equal(sent.length, 2, "a month later it's news again");
+});
+
+test("a share offer alone notifies too; without a first name it says the @name", async () => {
+  const { core, sent, B } = await withPush();
+  await core.setName("uA", {});
+  await core.startShare("uA", { recipients: [B], scope: "open" });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, "@antaranfamily wants to connect");
+  assert.equal(sent[0].body, "Open Convoy to approve or say no thanks.");
+});
+
+test("no notification for someone blocked, or a phone that never allowed them", async () => {
+  const { core, db, sent, A, B } = await withPush();
+  await core.block("uB", A);
+  await assert.rejects(core.follow("uA", B), { reason: "unavailable" });
+  await core.unblock("uB", A);
+  await db.ref("fcmTokens/uB").remove();
+  await core.follow("uA", B);
+  assert.equal(sent.length, 0);
+  assert.equal(await db.dump("requestAlerts"), null);
+});
+
+test("a failed notification doesn't fail the request, and an address that's gone is forgotten", async () => {
+  const down = await withPush(async () => { throw new Error("push is down"); });
+  assert.equal((await down.core.follow("uA", down.B)).following, true);
+  const gone = await withPush(async (addresses) => addresses);
+  await gone.core.follow("uA", gone.B);
+  assert.equal(await gone.db.dump("fcmTokens/uB"), null);
+  assert.ok(await gone.db.dump("fcmTokens/uA/phoneA"));
+});
+
+test("deleting an account forgets its notification address and what was sent about it", async () => {
+  const { core, db, A, B, clock } = await withPush();
+  await core.follow("uA", B);
+  await core.unfollow("uA", B);
+  await core.deleteAccount("uA");
+  assert.ok(!JSON.stringify(await db.dump("")).includes(A));
+  assert.equal(await db.dump("fcmTokens/uA"), null);
+
+  const C = await car(core, "uC", "carol", "Carol", "iphone", { db });
+  await core.follow("uC", B);
+  assert.ok(await db.dump(`requestAlerts/${B}/${C}`));
+  clock.t += LIMITS.requestAlertMs;
+  await core.sweep();
+  assert.equal(await db.dump("requestAlerts"), null, "old ones are pruned");
+});
+
 // ---- Getting a name back ----------------------------------------------------------------------
 
 async function keptOnPhone() {

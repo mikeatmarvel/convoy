@@ -140,6 +140,14 @@ asks for "Always", which lets iOS bring sharing back if it closed the app or the
 Nothing runs in the background when you aren't sharing. Sharing stays on until it's stopped, so
 without "Always" a closed app sends nothing and people see your last position get older.
 
+**Notifications.** One kind: someone wants to connect. Onboarding asks last, and People and Settings
+offer it to anyone who wasn't asked. `RequestAlerts` registers with Firebase Messaging by installation
+ID and saves it in `fcmTokens/{uid}`; `alertRequest` in `core.js` sends, at most once per person in 30
+days. A tap opens People. It needs Apple's push key in the Firebase console (Project settings > Cloud
+Messaging), and the local emulators never send. To try the tap on a simulator, save
+`{"aps":{"alert":{"title":"Sam wants to connect"}},"type":"request"}` as `request.apns` and run
+`xcrun simctl push booted com.marvelapps.convoy request.apns`.
+
 **Getting a name back.** This phone's anonymous sign-in is lost with a reinstall. A name kept with a
 phone number comes back from onboarding ("@michael is mine"): `findNames` checks the number and gives
 a one-time code, and `reclaimName` moves the name, its people included, to this install. The old
@@ -150,7 +158,7 @@ install lets go of it and its sharing stops. Names that live in a car aren't off
 - **The server goes first.** Sharing until stopped, getting a name back and deleting a name need this
   repo's functions and database rules deployed before a build that uses them is released.
 - **Cars can't get a name back yet.** The server only moves names between iPhones.
-- **No push notifications.** The backend sends none, so an invite shows only while Convoy is running.
+- **One notification.** Only "wants to connect" is sent. A yes, or someone starting to share, shows only while Convoy is running.
 - **A phone and a car are separate accounts.** The backend has no way to add an iPhone to a car's
   existing @name.
 - **The Flutter app uses the older circles and convoys data**, so its users and this app's users don't

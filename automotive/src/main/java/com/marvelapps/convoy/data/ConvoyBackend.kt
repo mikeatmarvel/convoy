@@ -141,6 +141,11 @@ object ConvoyBackend {
     private val _blocked = MutableStateFlow<Set<String>>(emptySet())
     val blocked: StateFlow<Set<String>> = _blocked
 
+    /** People who added this car and wait for a yes or no. */
+    fun waiting(): Set<String> = waiting(_followers.value, _following.value, _blocked.value)
+
+    fun waiting(followers: Set<String>, following: Set<String>, blocked: Set<String>): Set<String> = followers - following - blocked
+
     private val _session = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = _session
 
@@ -530,6 +535,14 @@ object ConvoyBackend {
     /** Stop sharing with one viewer, or with everyone when [viewer] is null. */
     suspend fun stopShare(viewer: String?) {
         call("stopShare", if (viewer == null) emptyMap() else mapOf("viewer" to viewer))
+    }
+
+    // ---- Notifications ------------------------------------------------------------------------
+
+    /** Where the server sends this car's notifications (alerts/RequestAlerts). Only the server can read it. */
+    fun setAlertAddress(uid: String, address: String, on: Boolean) {
+        db.getReference("fcmTokens/$uid/$address").setValue(if (on) true else null)
+            .addOnFailureListener { Log.w(TAG, "Notification address not saved", it) }
     }
 
     // ---- Position ----------------------------------------------------------------------------

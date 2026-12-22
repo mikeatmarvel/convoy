@@ -6,12 +6,14 @@ import SwiftUI
 struct PeopleView: View {
     /// Set when Share was tapped with nobody switched on: choosing here leads straight to sharing.
     var start: (() -> Void)?
+    /// Off when a notification opened this: the request may still be on its way, and the keyboard would cover it.
+    var searchesWhenEmpty = true
     @Environment(ConvoyStore.self) private var store
     @State private var search: PeopleSearch?
 
     var body: some View {
         SheetPage(title: "People") {
-            if let search { PeopleList(search: search, start: start) } else { Color.surface.onAppear { search = PeopleSearch(store: store) } }
+            if let search { PeopleList(search: search, start: start, searchesWhenEmpty: searchesWhenEmpty) } else { Color.surface.onAppear { search = PeopleSearch(store: store) } }
         }
     }
 }
@@ -19,9 +21,12 @@ struct PeopleView: View {
 private struct PeopleList: View {
     @Bindable var search: PeopleSearch
     let start: (() -> Void)?
+    let searchesWhenEmpty: Bool
     @Environment(ConvoyStore.self) private var store
+    @Environment(RequestAlerts.self) private var alerts
     @Environment(\.dismiss) private var dismiss
     @State private var searching = false
+    @State private var askingAlerts = false
 
     private var typing: Bool { !PeopleSearch.token(search.query).isEmpty }
 
@@ -48,7 +53,8 @@ private struct PeopleList: View {
                     .padding(16).background(.bar).accessibilityIdentifier("start-share")
             }
         }
-        .onAppear { if store.requests.isEmpty, store.people.isEmpty { searching = true } }
+        .onAppear { if searchesWhenEmpty, store.requests.isEmpty, store.people.isEmpty { searching = true } }
+        .sheet(isPresented: $askingAlerts) { AlertsAsk { askingAlerts = false }.presentationDetents([.medium, .large]) }
     }
 
     private var requests: some View {
@@ -82,6 +88,10 @@ private struct PeopleList: View {
             if let at = store.profile?.at {
                 ShareLink(item: "Add me on Convoy. I'm \(at).") { Label("Send someone your @name", systemImage: "square.and.arrow.up") }
                     .accessibilityIdentifier("send-name")
+            }
+            if alerts.canAsk {
+                Button { askingAlerts = true } label: { Label("Know when someone adds you", systemImage: "bell") }
+                    .accessibilityIdentifier("ask-alerts")
             }
         } footer: { if let at = store.profile?.at { Text("You're \(at).") } }
     }

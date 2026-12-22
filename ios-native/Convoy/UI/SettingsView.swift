@@ -3,7 +3,9 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(ConvoyStore.self) private var store
     @Environment(LocationService.self) private var location
+    @Environment(RequestAlerts.self) private var alerts
     @Environment(\.openURL) private var openURL
+    @State private var askingAlerts = false
 
     var body: some View {
         let name = store.profile?.at ?? "your @name"
@@ -25,9 +27,15 @@ struct SettingsView: View {
                         Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                     }
                 } footer: { Text("Your location leaves this iPhone only while you're sharing.") }
+                Section {
+                    LabeledContent("Notifications", value: alerts.on ? "On" : "Off")
+                    if alerts.canAsk { Button("Turn on notifications") { askingAlerts = true } }
+                    else if !alerts.on { Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
+                } footer: { Text("Only for when someone wants to connect with you.") }
                 Section { Link("Privacy", destination: URL(string: "https://marvelapps.com/convoy/privacy/")!) }
                 Section { NavigationLink("Delete \(name)") { DeleteView() } }
             }
+            .sheet(isPresented: $askingAlerts) { AlertsAsk { askingAlerts = false }.presentationDetents([.medium, .large]) }
         }
     }
 }

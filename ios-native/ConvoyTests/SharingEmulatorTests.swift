@@ -290,6 +290,37 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(al.followers.isEmpty)
     }
 
+    func testNotificationAddressIsKeptWithTheNameAndTakenBack() async throws {
+        let al = try await phone("Al")
+        let path = "fcmTokens/\(al.uid!)"
+        al.alertAddress = "first"
+        try await waitForServer(path, ["first"])
+        al.alertAddress = "second" // iOS gave this phone a new one
+        try await waitForServer(path, ["second"])
+        try await al.deleteAccount()
+        try await waitForServer(path, [])
+        let handle = "tal_\(UUID().uuidString.prefix(8).lowercased())"
+        try await wait("no name") { al.account == .none }
+        try await al.createAccount(handle: handle, first: "Al", last: "")
+        try await waitForServer(path, ["second"]) // a new name on the same phone
+        al.alertAddress = nil // notifications turned off
+        try await waitForServer(path, [])
+    }
+
+    /// Waits until the keys at a path only the server can read are these.
+    private func waitForServer(_ path: String, _ keys: Set<String>) async throws {
+        var r = URLRequest(url: URL(string: "http://\(config.emulatorHost!):\(BackendConfig.databasePort)/\(path).json?ns=demo-convoy")!)
+        r.setValue("Bearer owner", forHTTPHeaderField: "Authorization")
+        let end = Date().addingTimeInterval(20)
+        while true {
+            let (data, _) = try await URLSession.shared.data(for: r)
+            let now = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? [String: Any] ?? [:]
+            if Set(now.keys) == keys { return }
+            if Date() > end { XCTFail("timed out: \(path) is \(now.keys), not \(keys)"); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     func testSearchBlockAndSecure() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea")
         let search = PeopleSearch(store: al)

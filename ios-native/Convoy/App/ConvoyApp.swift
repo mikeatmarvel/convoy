@@ -12,11 +12,13 @@ final class AppServices {
     let store: ConvoyStore
     let location: LocationService
     let securer: PhoneSecurer
+    let alerts: RequestAlerts
 
     private init() {
         store = ConvoyStore(backend: Backend(config: .current))
         location = LocationService(store: store)
         securer = PhoneSecurer(store: store)
+        alerts = RequestAlerts(store: store)
     }
 }
 
@@ -25,16 +27,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     static let isTestHost = NSClassFromString("XCTestCase") != nil
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        if !Self.isTestHost { AppServices.shared.store.start() }
+        if !Self.isTestHost {
+            AppServices.shared.alerts.start()
+            AppServices.shared.store.start()
+        }
         return true
     }
 
     /// Phone sign-in refuses to start unless this reaches Firebase Auth: it checks first with a
-    /// notification of its own. Convoy has no push notifications.
+    /// notification of its own. Convoy's notifications (RequestAlerts) don't come through here.
     func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
                      fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
         for app in (FirebaseApp.allApps ?? [:]).values where Auth.auth(app: app).canHandleNotification(info) { break }
         done(.noData)
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        if !Self.isTestHost { AppServices.shared.alerts.registered(token) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        log("No notifications: \(error.localizedDescription)")
     }
 }
 
@@ -51,10 +64,15 @@ struct ConvoyApp: App {
                 RootView()
                     .environment(AppServices.shared.store)
                     .environment(AppServices.shared.location)
+                    .environment(AppServices.shared.alerts)
                     .onOpenURL { _ = AppServices.shared.securer.canHandle($0) }
                     .onChange(of: phase, initial: true) { _, p in
                         AppServices.shared.location.screen("iphone", visible: p == .active)
-                        if p == .active { AppServices.shared.store.refresh() }
+                        if p == .active {
+                            AppServices.shared.store.refresh()
+                            AppServices.shared.alerts.clear()
+                            Task { await AppServices.shared.alerts.refresh() }
+                        }
                     }
             }
         }

@@ -29,6 +29,7 @@ class ConvoyApp : Application() {
         com.marvelapps.convoy.data.ServerClock.start()
         com.marvelapps.convoy.net.Connectivity.start(this)
         com.marvelapps.convoy.data.Diagnostics.start(this, appScope)
+        com.marvelapps.convoy.alerts.RequestAlerts.start(this, appScope)
     }
 
     /**

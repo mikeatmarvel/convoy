@@ -104,6 +104,19 @@
     <string name="share_with_names">Share with %1$s</string>
     <string name="no_longer_sharing">No longer sharing with you.</string>
     <!-- Invites, blocking, reporting, settings (stage 3) -->
+    <!-- Someone added this car. Same words as the iPhone app. -->
+    <string name="request_row_one">%1$s wants to connect</string>
+    <string name="request_row_many">%1$d people want to connect</string>
+    <string name="request_title">Wants to connect</string>
+    <string name="request_text">%1$s wants to connect. If you approve, they see you only while you\'re sharing.</string>
+    <string name="request_approved">%1$s is one of your people now</string>
+    <string name="request_gone">There\'s nothing left to answer here.</string>
+    <string name="requests_none">No one is waiting for an answer.</string>
+    <string name="approve">Approve</string>
+    <string name="alerts_channel">Someone wants to connect</string>
+    <string name="alerts_off_title">Turn on notifications</string>
+    <string name="alerts_off_text">Know when someone wants to connect</string>
+    <string name="alerts_settings_hint">Go to Settings › Apps › Convoy › Notifications</string>
     <string name="invite_row_title">\@%1$s wants to share with you</string>
     <string name="invite_row_text">Tap to answer</string>
     <string name="invite_title">Sharing with you</string>

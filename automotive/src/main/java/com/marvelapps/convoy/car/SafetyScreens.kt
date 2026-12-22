@@ -253,6 +253,16 @@ class SettingsScreen(carContext: CarContext, private val leave: (Screen) -> Unit
                 .setOnClickListener { screenManager.push(BlockedScreen(carContext)) }
                 .build()
         )
+            .apply {
+                // Only while they're off: on needs no row.
+                if (!com.marvelapps.convoy.alerts.RequestAlerts.allowed(carContext)) addItem(
+                    Row.Builder()
+                        .setTitle(carContext.getString(R.string.alerts_off_title))
+                        .addText(carContext.getString(R.string.alerts_off_text))
+                        .setOnClickListener(ParkedOnlyOnClickListener.create { turnOnNotifications(carContext) { invalidate() } })
+                        .build()
+                )
+            }
             .addItem(
                 // Tap to cycle: Automatic → Car's map → Convoy map.
                 Row.Builder()

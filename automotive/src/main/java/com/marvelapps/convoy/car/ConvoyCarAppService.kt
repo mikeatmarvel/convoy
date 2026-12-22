@@ -9,6 +9,7 @@ import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.marvelapps.convoy.ConvoyApp
+import com.marvelapps.convoy.alerts.RequestAlerts
 import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.location.LocationShareService
 
@@ -38,13 +39,32 @@ class ConvoySession : Session() {
         // Location is asked for in context, when the driver first shares. If it's already allowed,
         // start the service so the map shows this car; nothing is sent until the driver shares.
         if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
-        return newHome()
+        val main = newHome()
+        opened()
+        // Opened by a "wants to connect" notification: the request, with the main screen behind it.
+        val from = RequestAlerts.requestFrom(intent) ?: return main
+        carContext.getCarService(ScreenManager::class.java).push(main)
+        return RequestScreen(carContext, from)
+    }
+
+    /** Notifications may have been switched on or off since last time, and Convoy now shows requests itself. */
+    private fun opened() {
+        val app = carContext.applicationContext
+        RequestAlerts.refresh(app)
+        RequestAlerts.clear(app)
     }
 
     /** The main screen makes its own replacement when the map is changed in Settings. */
     private fun newHome(): HomeScreen = HomeScreen(carContext) { newHome() }.also { home = it }
 
     override fun onNewIntent(intent: Intent) {
+        opened()
+        RequestAlerts.requestFrom(intent)?.let { from ->
+            val screens = carContext.getCarService(ScreenManager::class.java)
+            screens.popToRoot()
+            screens.push(RequestScreen(carContext, from))
+            return
+        }
         StoreScenes.handle(intent, carContext, carContext.getCarService(ScreenManager::class.java),
             (carContext.applicationContext as ConvoyApp).appScope)
     }
