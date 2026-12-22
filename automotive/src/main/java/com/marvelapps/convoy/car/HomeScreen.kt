@@ -71,7 +71,8 @@ class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) 
      *
      * One main screen keeps one map for life. Going back to a screen must show the same type of
      * template it had, or the car closes the app (BackFlowViolationException), so after a change in
-     * Settings a new main screen takes this one's place.
+     * Settings a new main screen takes this one's place. That happens as the driver leaves Settings:
+     * the car gives Convoy's map no surface if it comes straight after the car's own.
      */
     private val ownMap = wantsOwnMap()
     private val renderer = MapRenderer(carContext)
@@ -87,11 +88,19 @@ class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) 
         renderer.setVehicles(pins())
     }
 
-    /** The map was changed while this screen was covered: put a new main screen in its place. */
+    /** Back from Settings. With the map changed, a new main screen replaces both. */
+    private fun leaveSettings(settings: Screen) {
+        if (wantsOwnMap() == ownMap) { screenManager.pop(); return }
+        screenManager.push(another())
+        screenManager.remove(settings)
+        screenManager.remove(this) // lets go of the surface before the new screen asks for it
+    }
+
+    /** For the other ways back here (popToRoot). Safe, but the car holds the old map for some seconds. */
     private fun replaceIfMapChanged() {
         if (wantsOwnMap() == ownMap || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         screenManager.push(another())
-        screenManager.remove(this) // lets go of the surface before the new screen asks for it
+        screenManager.remove(this)
     }
 
     init {
@@ -449,7 +458,7 @@ class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) 
             )
             strip.addAction(
                 Action.Builder().setIcon(icon(R.drawable.ic_settings)).setOnClickListener {
-                    screenManager.push(SettingsScreen(carContext))
+                    screenManager.push(SettingsScreen(carContext, ::leaveSettings))
                 }.build()
             )
             strip.addAction(

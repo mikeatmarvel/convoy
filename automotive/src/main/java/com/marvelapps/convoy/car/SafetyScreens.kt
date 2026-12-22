@@ -1,6 +1,7 @@
 package com.marvelapps.convoy.car
 
 import com.marvelapps.convoy.location.ShareDefaults
+import androidx.activity.OnBackPressedCallback
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -168,8 +169,11 @@ class ReportScreen(carContext: CarContext, private val acct: String, private val
 }
 
 /** Settings, kept short in the car. Phone number and drivers come in later stages. */
-class SettingsScreen(carContext: CarContext) : Screen(carContext) {
+class SettingsScreen(carContext: CarContext, private val leave: (Screen) -> Unit) : Screen(carContext) {
     init {
+        carContext.onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = leave(this@SettingsScreen)
+        })
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 merge(ConvoyBackend.blocked, ConvoyBackend.myName, ConvoyBackend.followers, ConvoyBackend.grants, ConvoyBackend.invited, ConvoyBackend.connections, ConvoyBackend.profile).collect { invalidate() }

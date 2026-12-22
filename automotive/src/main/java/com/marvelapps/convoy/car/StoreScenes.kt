@@ -41,7 +41,7 @@ object StoreScenes {
             "sharing-with" -> open(screens, SharingWithScreen(carContext))
             "find" -> open(screens, FindScreen(carContext, arg("query") ?: ""))
             "invite" -> ConvoyBackend.invites.value.keys.firstOrNull()?.let { open(screens, InviteScreen(carContext, it)) }
-            "settings" -> open(screens, SettingsScreen(carContext))
+            "settings" -> open(screens, SettingsScreen(carContext) { screens.pop() })
             "pin-color" -> open(screens, PinColorScreen(carContext))
         }
     }
