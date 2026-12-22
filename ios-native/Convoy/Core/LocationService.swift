@@ -7,10 +7,12 @@ import UIKit
 /// background only while a share this phone started is running.
 ///
 /// "While Using the App" is enough to share: a background activity session keeps a running share
-/// going when the phone is locked or another app is open, with the system's blue indicator visible
-/// the whole time. Once sharing has started Convoy offers "Always", which only adds this: if iOS
-/// closes the app or the phone restarts, moving brings the share back. Nothing runs in the
-/// background when you aren't sharing.
+/// going when the phone is locked, another app is open or Convoy was closed, with the system's
+/// blue indicator visible the whole time. Live updates are what let iOS open Convoy again in the
+/// background after it was closed (by iOS, or swiped away), and Apple asks that both be
+/// recreated the moment the app launches, so a share is remembered on this phone and picked up
+/// before the server has answered. "Always" adds one more way back: moving a few hundred meters
+/// reopens Convoy. Nothing runs in the background when you aren't sharing.
 @MainActor
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
@@ -24,11 +26,15 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private let store: ConvoyStore
     @ObservationIgnored private var background: CLBackgroundActivitySession?
     @ObservationIgnored private var updating = false
+    @ObservationIgnored private var live: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let resumeKey = "location.sharing"
     @ObservationIgnored private var screens: Set<String> = []
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
 
-    init(store: ConvoyStore) {
+    init(store: ConvoyStore, defaults: UserDefaults = .standard) {
         self.store = store
+        self.defaults = defaults
         authorization = manager.authorizationStatus
         super.init()
         manager.delegate = self
@@ -36,6 +42,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.pausesLocationUpdatesAutomatically = false
         precise = manager.accuracyAuthorization == .fullAccuracy
         watchSharing()
+        apply() // at launch: a share this phone was running carries on at once
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -56,13 +63,25 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     private func watchSharing() {
-        withObservationTracking { _ = store.isPublisher; _ = store.account } onChange: { [weak self] in
+        withObservationTracking { _ = store.isPublisher; _ = store.account; _ = store.sessionKnown } onChange: { [weak self] in
             Task { @MainActor in self?.apply(); self?.watchSharing() }
         }
     }
 
+    /// Sharing from this phone, as far as it knows. Right after a launch the server hasn't answered
+    /// yet, so the last known answer stands; once it answers, its answer is kept for next time.
+    private var sharing: Bool {
+        let known: Bool? = switch store.account {
+        case .none: false
+        case .ready: store.sessionKnown ? store.isPublisher : nil
+        case .loading: nil
+        }
+        if let known, known != defaults.bool(forKey: Self.resumeKey) { defaults.set(known, forKey: Self.resumeKey) }
+        return allowed && (known ?? defaults.bool(forKey: Self.resumeKey))
+    }
+
     private func apply() {
-        let sharing = store.isPublisher && allowed
+        let sharing = sharing
         if sharing, background == nil {
             background = CLBackgroundActivitySession()
             manager.allowsBackgroundLocationUpdates = true
@@ -79,6 +98,20 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let want = allowed && (sharing || !screens.isEmpty)
         if want, !updating { manager.startUpdatingLocation() } else if !want, updating { manager.stopUpdatingLocation() }
         updating = want
+        if sharing, live == nil { live = followLive() } else if !sharing, let task = live { task.cancel(); live = nil }
+    }
+
+    /// Runs beside the location manager while sharing. The manager keeps fixes coming while parked;
+    /// live updates are what iOS uses to reopen Convoy after it was closed mid-share.
+    private func followLive() -> Task<Void, Never> {
+        Task { [weak self] in
+            do {
+                for try await update in CLLocationUpdate.liveUpdates(.automotiveNavigation) {
+                    guard let self, !Task.isCancelled else { return }
+                    if let fix = update.location { self.store.report(fix: fix) }
+                }
+            } catch { log("Live updates: \(error.localizedDescription)") }
+        }
     }
 
     /// Parked phones can go quiet: ask for a fresh fix so people don't see it as offline.

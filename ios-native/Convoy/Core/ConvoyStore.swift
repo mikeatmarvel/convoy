@@ -33,6 +33,8 @@ final class ConvoyStore {
     private(set) var profiles: [String: Profile] = [:]
 
     private(set) var session: ShareSession?
+    /// The server has said whether this account is sharing (false until its first answer after launch).
+    private(set) var sessionKnown = false
     private var grantsRaw: [String: Grant] = [:]
     private var invitedRaw: [String: Grant] = [:]
     private var sharedRaw: [String: SharedPosition] = [:]
@@ -263,7 +265,7 @@ final class ConvoyStore {
         profileSubs = [:]
         profile = nil; security = nil; myName = MyName(); driversValue = [:]; activeDriver = nil
         following = []; followers = []; blocked = []; profiles = [:]
-        session = nil; grantsRaw = [:]; invitedRaw = [:]; sharedRaw = [:]; invitesRaw = [:]
+        session = nil; sessionKnown = false; grantsRaw = [:]; invitedRaw = [:]; sharedRaw = [:]; invitesRaw = [:]
         pending = nil; lastSent = nil
         guard let acct else { account = .none; return }
         account = .ready(acct: acct)
@@ -310,6 +312,7 @@ final class ConvoyStore {
             listen("sessions/\(acct)") { [weak self] v in
                 guard let self else { return }
                 let before = self.session
+                defer { self.sessionKnown = true }
                 self.session = (v as? [String: Any]).map {
                     ShareSession(id: $0["id"] as? String ?? "", publisher: $0["publisher"] as? String ?? "", startedAt: $0.int64("startedAt"))
                 }

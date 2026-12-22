@@ -1,0 +1,1 @@
+Sharing now keeps going after you close Convoy, until you pause it. The people you picked still see you, with your phone locked or another app open.

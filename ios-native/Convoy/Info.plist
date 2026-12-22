@@ -43,7 +43,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>So people you share with still see you when your phone is locked. Convoy sends your location only while you're sharing, and only to the people you pick.</string>
+	<string>So people you share with still see you when your phone is locked, Convoy is closed or your iPhone restarts. Convoy sends your location only while you're sharing, and only to the people you pick.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Convoy shows you on your own map and sends your location only to people you share with. Sharing stays on until you stop it.</string>
 	<key>UIAppFonts</key>
