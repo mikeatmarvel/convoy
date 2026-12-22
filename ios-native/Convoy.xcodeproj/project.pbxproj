@@ -9,11 +9,14 @@
 /* Begin PBXBuildFile section */
 		032764C042A7F7E9B3FF33B7 /* MapKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3377FD3DD47104C02E6A906E /* MapKit.framework */; };
 		0584173B0B78B1DDA93150DA /* CarPlayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F500A87219772E164DA48D14 /* CarPlayCoordinator.swift */; };
+		06C9012E3A170E1C62789A41 /* Spoken.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB7802666F3B9FF29BA8596E /* Spoken.swift */; };
 		0C40186D8DB478ADF000561B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 30AEEE92BA760F34C5BFB700 /* PrivacyInfo.xcprivacy */; };
 		14A8B369160F5EE224ECD205 /* ConvoyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23483E606AC326B81B58A0C /* ConvoyApp.swift */; };
+		1D42D0FC6F4983F94982696B /* SharedReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FFD7EBFB7CA319E062CC528 /* SharedReader.swift */; };
 		58B3F11C5F2D32F30608BBAF /* CarPlayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5462EA9785B47CA45B8220 /* CarPlayModel.swift */; };
 		60A7F97F567ADE0C1CBBFB87 /* ConvoyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85016B378BFD444A7F88556 /* ConvoyStore.swift */; };
 		7236FE33F5F56D3C913A706D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7BC85B2BFDC2B92789B360DD /* Assets.xcassets */; };
+		7A864CCCE64A4FE7B0823C9C /* ConvoyIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176863FE6B244CF3DF34B294 /* ConvoyIntents.swift */; };
 		7AA35D193FFAB9344FF812A9 /* CarPlay.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FEFFE55FC9B5F5F5583CE013 /* CarPlay.framework */; };
 		7CBBFBC83E26A90DDD921A29 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52862082E06E5F6A59603FC9 /* HomeView.swift */; };
 		7D882C4907528C35F1AEB946 /* SearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54226EDEF7B888C0CFC7AFAD /* SearchIndex.swift */; };
@@ -53,6 +56,7 @@
 		08467E5FD9EA3E680EEE5934 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		12BEAD6FEA5BFEE674937D2B /* Backend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backend.swift; sourceTree = "<group>"; };
 		159F2ACB8DAE6DD50FE3996B /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		176863FE6B244CF3DF34B294 /* ConvoyIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvoyIntents.swift; sourceTree = "<group>"; };
 		26965E427875A4035920D430 /* PlusJakartaSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "PlusJakartaSans-OFL.txt"; sourceTree = "<group>"; };
 		2BC431D785F8B34DE2BADDFE /* ConvoyTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ConvoyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30AEEE92BA760F34C5BFB700 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -66,6 +70,7 @@
 		5B36FE719E0D2A264EA5C791 /* Convoy.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Convoy.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		61D52BBC707CD2B878BE0480 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		61DD6606A239D0BE9DBF401D /* SharingEmulatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharingEmulatorTests.swift; sourceTree = "<group>"; };
+		6FFD7EBFB7CA319E062CC528 /* SharedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedReader.swift; sourceTree = "<group>"; };
 		7BC85B2BFDC2B92789B360DD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9221B9E75A1B836A78345E16 /* PinImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinImage.swift; sourceTree = "<group>"; };
 		94243197D751B230C4448D14 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -73,6 +78,7 @@
 		A23483E606AC326B81B58A0C /* ConvoyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvoyApp.swift; sourceTree = "<group>"; };
 		A2FCEFAA32FE87551AE8F3ED /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		B8D78D8D3099ADC362E6BA9C /* PeopleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleViews.swift; sourceTree = "<group>"; };
+		CB7802666F3B9FF29BA8596E /* Spoken.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spoken.swift; sourceTree = "<group>"; };
 		D85016B378BFD444A7F88556 /* ConvoyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvoyStore.swift; sourceTree = "<group>"; };
 		DB27B7284DCD483F6F658C0E /* ShareViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViews.swift; sourceTree = "<group>"; };
 		DE5462EA9785B47CA45B8220 /* CarPlayModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayModel.swift; sourceTree = "<group>"; };
@@ -180,9 +186,20 @@
 				2A1564ED2A23805F76598023 /* CarPlay */,
 				4736CC8F214E85FFB43CA5CA /* Core */,
 				42BB04440677F3E5CCE8A863 /* Resources */,
+				773E1242B4D2B70AB3566B76 /* Siri */,
 				2CF446A3538827B5F20E0168 /* UI */,
 			);
 			path = Convoy;
+			sourceTree = "<group>";
+		};
+		773E1242B4D2B70AB3566B76 /* Siri */ = {
+			isa = PBXGroup;
+			children = (
+				176863FE6B244CF3DF34B294 /* ConvoyIntents.swift */,
+				6FFD7EBFB7CA319E062CC528 /* SharedReader.swift */,
+				CB7802666F3B9FF29BA8596E /* Spoken.swift */,
+			);
+			path = Siri;
 			sourceTree = "<group>";
 		};
 		B9EA937418E9300320107C46 /* ConvoyTests */ = {
@@ -328,6 +345,7 @@
 				58B3F11C5F2D32F30608BBAF /* CarPlayModel.swift in Sources */,
 				A6DD5AFCF2306B6DBF448098 /* CarPlaySceneDelegate.swift in Sources */,
 				14A8B369160F5EE224ECD205 /* ConvoyApp.swift in Sources */,
+				7A864CCCE64A4FE7B0823C9C /* ConvoyIntents.swift in Sources */,
 				60A7F97F567ADE0C1CBBFB87 /* ConvoyStore.swift in Sources */,
 				8A0BC6D0A8FBE4D3B39DB795 /* Formatting.swift in Sources */,
 				7CBBFBC83E26A90DDD921A29 /* HomeView.swift in Sources */,
@@ -341,6 +359,8 @@
 				7D882C4907528C35F1AEB946 /* SearchIndex.swift in Sources */,
 				B3DBA6DD1B8EA57A16313F4E /* SettingsView.swift in Sources */,
 				A9026AF539092892EC26C283 /* ShareViews.swift in Sources */,
+				1D42D0FC6F4983F94982696B /* SharedReader.swift in Sources */,
+				06C9012E3A170E1C62789A41 /* Spoken.swift in Sources */,
 				D28FF2E428F9751BDC67D4CB /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
