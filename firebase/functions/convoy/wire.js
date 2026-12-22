@@ -35,8 +35,9 @@ async function forgetPhone(phone) {
 const GONE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 
 /**
- * Sends a notification to phones. The addresses are Firebase installation IDs (the iPhone app), which
- * Firebase takes in `tokens` too; its own `fids` field needs firebase-admin 14.
+ * Sends a notification to iPhones and cars. An iPhone's address is a Firebase installation ID, which
+ * Firebase takes in `tokens` too (its own `fids` field needs firebase-admin 14); a car's is an FCM token.
+ * The tag lets the car app take its notification away once the request is answered.
  * @returns {Promise<string[]>} the addresses that no longer exist
  */
 async function push(addresses, { title, body, data }) {
@@ -44,6 +45,7 @@ async function push(addresses, { title, body, data }) {
   const res = await admin.messaging().sendEachForMulticast({
     tokens: addresses, notification: { title, body }, data,
     apns: { payload: { aps: { sound: "default", threadId: "requests" } } },
+    android: { priority: "high", notification: { tag: `${data.type}-${data.from}` } },
   });
   const codes = res.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
   // Anything else, such as "messaging/third-party-auth-error" (Apple's push key), needs a look.
