@@ -96,9 +96,12 @@ class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) 
         screenManager.remove(this) // lets go of the surface before the new screen asks for it
     }
 
-    /** For the other ways back here (popToRoot). Safe, but the car holds the old map for some seconds. */
-    private fun replaceIfMapChanged() {
-        if (wantsOwnMap() == ownMap || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+    /**
+     * For the other ways back here (popToRoot), with this screen on top. If the car has shown this
+     * screen again by then, it holds the old map for some seconds.
+     */
+    fun replaceIfMapChanged() {
+        if (wantsOwnMap() == ownMap) return
         screenManager.push(another())
         screenManager.remove(this)
     }
@@ -107,7 +110,9 @@ class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 // Not now: the screen manager is still in the middle of going back to this screen.
-                if (wantsOwnMap() != ownMap) carContext.mainExecutor.execute { replaceIfMapChanged() }
+                if (wantsOwnMap() != ownMap) carContext.mainExecutor.execute {
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) replaceIfMapChanged()
+                }
             }
 
             override fun onResume(owner: LifecycleOwner) = invalidate()

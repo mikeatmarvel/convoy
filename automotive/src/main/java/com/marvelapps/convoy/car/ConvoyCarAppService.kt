@@ -62,6 +62,7 @@ class ConvoySession : Session() {
         RequestAlerts.requestFrom(intent)?.let { from ->
             val screens = carContext.getCarService(ScreenManager::class.java)
             screens.popToRoot()
+            home?.replaceIfMapChanged() // before the request covers it: Back must not show the old map
             screens.push(RequestScreen(carContext, from))
             return
         }
