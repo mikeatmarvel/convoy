@@ -11,6 +11,7 @@
 		0584173B0B78B1DDA93150DA /* CarPlayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F500A87219772E164DA48D14 /* CarPlayCoordinator.swift */; };
 		0C40186D8DB478ADF000561B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 30AEEE92BA760F34C5BFB700 /* PrivacyInfo.xcprivacy */; };
 		14A8B369160F5EE224ECD205 /* ConvoyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23483E606AC326B81B58A0C /* ConvoyApp.swift */; };
+		23D47D3D7C8EAF698BC9B466 /* RequestAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BE831894D33389C793306A9 /* RequestAlerts.swift */; };
 		58B3F11C5F2D32F30608BBAF /* CarPlayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5462EA9785B47CA45B8220 /* CarPlayModel.swift */; };
 		60A7F97F567ADE0C1CBBFB87 /* ConvoyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85016B378BFD444A7F88556 /* ConvoyStore.swift */; };
 		7236FE33F5F56D3C913A706D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7BC85B2BFDC2B92789B360DD /* Assets.xcassets */; };
@@ -32,9 +33,11 @@
 		C0D3F5D3B6E7F27B92081377 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D52BBC707CD2B878BE0480 /* Models.swift */; };
 		D28FF2E428F9751BDC67D4CB /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417338120736B96C71317493 /* Theme.swift */; };
 		D367565C7E3139A1581B270E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08467E5FD9EA3E680EEE5934 /* RootView.swift */; };
+		D651D5C2A302595ABC7929CD /* AlertsAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EDA5EE8312E7B1A831951EA /* AlertsAsk.swift */; };
 		E9F8B843485721E38AD93718 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = FC6B7E46242AEF570DB4AB14 /* FirebaseFunctions */; };
 		ED21680CEE6CC02E2F3ED29E /* PlusJakartaSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 26965E427875A4035920D430 /* PlusJakartaSans-OFL.txt */; };
 		F67253958F611B4A9350AF1E /* PinImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9221B9E75A1B836A78345E16 /* PinImage.swift */; };
+		F8D5E03F5C048670C41E0375 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = DE47BC03F98B28436A8E287F /* FirebaseMessaging */; };
 		F9BE3BE8F3AF47ECCBD55E2C /* FirebaseDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = 68DFF9C2D1D8C76993879C6C /* FirebaseDatabase */; };
 		FE276DBD08503D93BF368635 /* LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E806A61D301022DE7C19EACB /* LogicTests.swift */; };
 /* End PBXBuildFile section */
@@ -53,6 +56,7 @@
 		08467E5FD9EA3E680EEE5934 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		12BEAD6FEA5BFEE674937D2B /* Backend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backend.swift; sourceTree = "<group>"; };
 		159F2ACB8DAE6DD50FE3996B /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		1EDA5EE8312E7B1A831951EA /* AlertsAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsAsk.swift; sourceTree = "<group>"; };
 		26965E427875A4035920D430 /* PlusJakartaSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "PlusJakartaSans-OFL.txt"; sourceTree = "<group>"; };
 		2BC431D785F8B34DE2BADDFE /* ConvoyTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ConvoyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30AEEE92BA760F34C5BFB700 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -67,6 +71,7 @@
 		61D52BBC707CD2B878BE0480 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		61DD6606A239D0BE9DBF401D /* SharingEmulatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharingEmulatorTests.swift; sourceTree = "<group>"; };
 		7BC85B2BFDC2B92789B360DD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7BE831894D33389C793306A9 /* RequestAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestAlerts.swift; sourceTree = "<group>"; };
 		9221B9E75A1B836A78345E16 /* PinImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinImage.swift; sourceTree = "<group>"; };
 		94243197D751B230C4448D14 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		9EF86B744DDC585EA540029F /* PhoneSecurer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSecurer.swift; sourceTree = "<group>"; };
@@ -89,6 +94,7 @@
 				8348B2AB9427547A43C3F48B /* FirebaseAuth in Frameworks */,
 				F9BE3BE8F3AF47ECCBD55E2C /* FirebaseDatabase in Frameworks */,
 				E9F8B843485721E38AD93718 /* FirebaseFunctions in Frameworks */,
+				F8D5E03F5C048670C41E0375 /* FirebaseMessaging in Frameworks */,
 				7AA35D193FFAB9344FF812A9 /* CarPlay.framework in Frameworks */,
 				032764C042A7F7E9B3FF33B7 /* MapKit.framework in Frameworks */,
 			);
@@ -119,6 +125,7 @@
 		2CF446A3538827B5F20E0168 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				1EDA5EE8312E7B1A831951EA /* AlertsAsk.swift */,
 				52862082E06E5F6A59603FC9 /* HomeView.swift */,
 				94243197D751B230C4448D14 /* OnboardingView.swift */,
 				B8D78D8D3099ADC362E6BA9C /* PeopleViews.swift */,
@@ -159,6 +166,7 @@
 				61D52BBC707CD2B878BE0480 /* Models.swift */,
 				9EF86B744DDC585EA540029F /* PhoneSecurer.swift */,
 				9221B9E75A1B836A78345E16 /* PinImage.swift */,
+				7BE831894D33389C793306A9 /* RequestAlerts.swift */,
 				54226EDEF7B888C0CFC7AFAD /* SearchIndex.swift */,
 			);
 			path = Core;
@@ -250,6 +258,7 @@
 				832B93C0BCADB2D2750B37DB /* FirebaseAuth */,
 				68DFF9C2D1D8C76993879C6C /* FirebaseDatabase */,
 				FC6B7E46242AEF570DB4AB14 /* FirebaseFunctions */,
+				DE47BC03F98B28436A8E287F /* FirebaseMessaging */,
 			);
 			productName = Convoy;
 			productReference = 5B36FE719E0D2A264EA5C791 /* Convoy.app */;
@@ -323,6 +332,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D651D5C2A302595ABC7929CD /* AlertsAsk.swift in Sources */,
 				AE8BB7E68128ED582C3EA56E /* Backend.swift in Sources */,
 				0584173B0B78B1DDA93150DA /* CarPlayCoordinator.swift in Sources */,
 				58B3F11C5F2D32F30608BBAF /* CarPlayModel.swift in Sources */,
@@ -337,6 +347,7 @@
 				9065F668F0E6073832E0E0F9 /* PeopleViews.swift in Sources */,
 				AC47FEFD78FC359C760C3A70 /* PhoneSecurer.swift in Sources */,
 				F67253958F611B4A9350AF1E /* PinImage.swift in Sources */,
+				23D47D3D7C8EAF698BC9B466 /* RequestAlerts.swift in Sources */,
 				D367565C7E3139A1581B270E /* RootView.swift in Sources */,
 				7D882C4907528C35F1AEB946 /* SearchIndex.swift in Sources */,
 				B3DBA6DD1B8EA57A16313F4E /* SettingsView.swift in Sources */,
@@ -616,6 +627,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 8ABB433D732D4584E397ED89 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
+		};
+		DE47BC03F98B28436A8E287F /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8ABB433D732D4584E397ED89 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 		FC6B7E46242AEF570DB4AB14 /* FirebaseFunctions */ = {
 			isa = XCSwiftPackageProductDependency;
