@@ -101,14 +101,15 @@ class SecureScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun timeText(): String = secureTimeText(carContext)
+}
 
-    private fun qrIcon(text: String): CarIcon {
-        val size = 512
-        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2))
-        val pixels = IntArray(size * size) { i -> if (matrix.get(i % size, i / size)) Color.BLACK else Color.WHITE }
-        val bmp = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
-        return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
-    }
+/** A QR code to scan with a phone. */
+internal fun qrIcon(text: String): CarIcon {
+    val size = 512
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2))
+    val pixels = IntArray(size * size) { i -> if (matrix.get(i % size, i / size)) Color.BLACK else Color.WHITE }
+    val bmp = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
 }
 
 /** "Held for 7 more min", or that the clock waits while sharing. Shared with the main screen row. */

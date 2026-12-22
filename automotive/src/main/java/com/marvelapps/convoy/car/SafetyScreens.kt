@@ -9,6 +9,8 @@ import androidx.car.app.model.CarColor
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.Pane
+import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
@@ -266,6 +268,14 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
                     }
                     .build()
             )
+            .addItem(
+                // Google Play wants the policy reachable inside the app, not only on the listing.
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.privacy_title))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(PrivacyScreen(carContext)) }
+                    .build()
+            )
         return ListTemplate.Builder()
             .setTitle(carContext.getString(R.string.settings))
             .setHeaderAction(Action.BACK)
@@ -282,6 +292,33 @@ private fun SettingsScreen.myColor(): Int {
 private fun SettingsScreen.pinColorName(): String {
     val hex = PinColors.hex(myColor())
     return PinColors.PALETTE.firstOrNull { it.second.equals(hex, ignoreCase = true) }?.first ?: hex
+}
+
+/** The privacy policy, as a code to scan: many cars have no browser to open a link in. */
+class PrivacyScreen(carContext: CarContext) : Screen(carContext) {
+    private val url = carContext.getString(R.string.privacy_url)
+    private val qr = qrIcon(url)
+
+    override fun onGetTemplate(): Template {
+        val pane = Pane.Builder()
+            .setImage(qr)
+            .addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.privacy_scan))
+                    .addText(carContext.getString(R.string.secure_or_visit, url.substringAfter("://").trimEnd('/')))
+                    .build()
+            )
+            .addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.privacy_location))
+                    .addText(carContext.getString(R.string.privacy_location_text))
+                    .build()
+            )
+        return PaneTemplate.Builder(pane.build())
+            .setTitle(carContext.getString(R.string.privacy_title))
+            .setHeaderAction(Action.BACK)
+            .build()
+    }
 }
 
 /** Pick this car's pin color: the same color on every car's map. */

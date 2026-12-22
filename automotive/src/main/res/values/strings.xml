@@ -40,16 +40,16 @@
     <string name="notif_channel">Location sharing</string>
     <string name="notif_text">Location is sent only while you share</string>
 
-    <!-- Location permission, explained before Android's dialog. Allow works only while parked. -->
-
-    <!-- Location permission (Apple HIG style: in context, one at a time, plain purpose). -->
-    <string name="perm_title">Share where you are?</string>
-    <string name="perm_message">Convoy only sends this car\'s location to people you share with. Until you do, nobody sees you.</string>
-    <string name="perm_bg_title">Keep sharing when Convoy is closed?</string>
-    <string name="perm_bg_message">So people you share with still see you when Convoy isn\'t on screen. Next, choose \"Allow all the time.\"</string>
+    <!-- Google Play "prominent disclosure", shown right before Android's location dialogs. Each
+         message must keep: "collects", "location", what it's for, and "even when the app is closed
+         or not in use". Play rejected the app without them. Agree works only while parked. -->
+    <string name="perm_title">Share this car\'s location?</string>
+    <string name="perm_message">Convoy collects this car\'s location to show it on your map and share it live with people you choose, even when the app is closed or not in use. It\'s sent only while you\'re sharing.</string>
+    <string name="perm_bg_title">Share location when Convoy is closed?</string>
+    <string name="perm_bg_message">Convoy collects this car\'s location in the background so people you share with can see it, even when the app is closed or not in use. Next, choose \"Allow all the time.\"</string>
     <string name="perm_off_title">Convoy can\'t use your location</string>
-    <string name="perm_off_message">To share this car, turn on location for Convoy in Settings.</string>
-    <string name="perm_continue">Continue</string>
+    <string name="perm_off_message">Convoy collects this car\'s location to share it live with people you choose, even when the app is closed or not in use. To allow it, turn on location for Convoy in Settings.</string>
+    <string name="perm_agree">Agree</string>
     <string name="perm_not_now">Not now</string>
     <string name="perm_open_settings">Open Settings</string>
     <string name="perm_settings_hint">Go to Settings › Apps › Convoy › Permissions</string>

@@ -12,12 +12,10 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
-import androidx.car.app.model.CarIcon
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.marvelapps.convoy.R
@@ -29,8 +27,9 @@ import com.marvelapps.convoy.location.LocationShareService
  *    useful), or when they tap the location row on the map. Never on launch.
  *  - One permission per ask. "While using" first; "all the time" is a separate, later ask, offered
  *    once right after the first share starts (see [askAfterShare]). Notifications are not bundled in.
- *  - One short explanation, then Android's own dialog. "Not now" is respected: no repeat prompts,
- *    just a quiet row on the map.
+ *  - Google Play's prominent disclosure (what's collected, why, and that it continues when the app
+ *    is closed), then "Agree", then Android's own dialog straight after. Only "Agree" is consent;
+ *    "Not now" and Back ask for nothing.
  *  - Once Android stops showing its dialog (denied twice), offer "Open Settings" instead.
  *
  * Android's dialog isn't allowed while driving, so the main button is parked-only.
@@ -58,8 +57,8 @@ class LocationPermissionScreen(carContext: CarContext) : Screen(carContext) {
         val button: Int
         when {
             blocked -> { title = R.string.perm_off_title; message = R.string.perm_off_message; button = R.string.perm_open_settings }
-            background -> { title = R.string.perm_bg_title; message = R.string.perm_bg_message; button = R.string.perm_continue }
-            else -> { title = R.string.perm_title; message = R.string.perm_message; button = R.string.perm_continue }
+            background -> { title = R.string.perm_bg_title; message = R.string.perm_bg_message; button = R.string.perm_agree }
+            else -> { title = R.string.perm_title; message = R.string.perm_message; button = R.string.perm_agree }
         }
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
 
@@ -79,7 +78,7 @@ class LocationPermissionScreen(carContext: CarContext) : Screen(carContext) {
         return MessageTemplate.Builder(carContext.getString(message))
             .setTitle(carContext.getString(title))
             .setHeaderAction(Action.BACK)
-            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car)).setTint(brand).build())
+            // No icon: the disclosure needs the room, and a cut-off one doesn't count for Play.
             .addAction(primary)
             .addAction(later)
             .build()
