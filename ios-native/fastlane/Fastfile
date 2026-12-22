@@ -38,7 +38,7 @@ platform :ios do
   desc "Set the version for the next release, in project.yml and the Xcode project. Options: number:1.0.2"
   lane :version do |options|
     number = options[:number].to_s
-    UI.user_error!("Give the new version, like: number:1.0.2") unless number.match?(/\A\d+\.\d+\.\d+\z/)
+    UI.user_error!("Give the new version, like: number:1.2 or number:1.1.1") unless number.match?(/\A\d+\.\d+(\.\d+)?\z/)
     yml = File.expand_path("../project.yml", __dir__)
     File.write(yml, File.read(yml).sub(/MARKETING_VERSION: "[^"]*"/, %(MARKETING_VERSION: "#{number}")))
     increment_version_number(version_number: number, xcodeproj: PROJECT)

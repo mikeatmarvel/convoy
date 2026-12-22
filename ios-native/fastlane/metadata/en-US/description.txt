@@ -10,13 +10,14 @@ SHARE AND PAUSE WITH ONE TAP
 ONLY YOUR PEOPLE
 • Add someone by @name or first name
 • They have to say yes before you see each other
-• Someone wants to connect? Approve, or say no thanks
+• Get a notification when someone wants to connect, then approve or say no thanks
 • Switch one person off and everyone else stays on
 
 WHERE EVERYONE IS
 • See everyone who's sharing with you, live on the map
 • See how far away they are and how recent that is
 • Open directions to them in Apple Maps
+• Ask Siri: "Where is Sarah in Convoy?"
 
 IN YOUR CAR WITH CARPLAY
 • See your people and how far away they are
