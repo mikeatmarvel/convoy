@@ -103,7 +103,7 @@ class SecureScreen(carContext: CarContext) : Screen(carContext) {
     private fun timeText(): String = secureTimeText(carContext)
 }
 
-/** A QR code to scan with a phone. */
+/** A QR code for the phone to scan, black on white so every phone camera reads it. */
 internal fun qrIcon(text: String): CarIcon {
     val size = 512
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2))

@@ -65,6 +65,10 @@ exports.completeSecure = phoneCallable((c, who, d) => c.completeSecure(who, d.co
 // Getting a kept name back on a new or reinstalled phone.
 exports.findNames = phoneCallable((c, who) => c.findNames(who));
 exports.reclaimName = callable((c, uid, d) => c.reclaimName(uid, d));
+// A car signing out of its @name, and in again with the phone number that keeps it.
+exports.signOut = callable((c, uid) => c.signOut(uid));
+exports.startCarSignIn = callable((c, uid) => c.startCarSignIn(uid));
+exports.pickCarName = phoneCallable((c, who, d) => c.pickCarName(who, d));
 
 exports.checkHandle = callable((c, uid, d) => c.checkHandle(d.handle, uid));
 exports.createAccount = callable((c, uid, d) => c.createAccount(uid, d));

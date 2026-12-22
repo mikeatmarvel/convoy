@@ -227,6 +227,15 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { Onboarding.start(carContext) }
                     .build()
             )
+            addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.signin_row_title))
+                    .addText(carContext.getString(R.string.signin_row_text))
+                    .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CarSignInScreen(carContext)) }
+                    .build()
+            )
             return mapTemplate(carContext.getString(R.string.app_name), list.build(), sharing = false, ready = false)
         }
 

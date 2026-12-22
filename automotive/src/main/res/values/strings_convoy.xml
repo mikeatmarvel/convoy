@@ -159,4 +159,22 @@
     <!-- Time left -->
     <string name="sharing_with_text">See who, or stop anyone</string>
     <string name="use_value">Use “%1$s”</string>
+    <!-- Getting a kept @name back on this car, and taking it off. Same words as the iPhone app. -->
+    <string name="signin_row_title">I already have an @name</string>
+    <string name="signin_row_text">Get it back with your phone number</string>
+    <string name="signin_have_name">I already have an @name</string>
+    <string name="signin_title">Get your @name back</string>
+    <string name="signin_scan">Scan with your phone. Use the number you kept it with.</string>
+    <string name="signin_done">Welcome back, %1$s</string>
+    <string name="phone_kept">Kept with your number</string>
+    <string name="phone_kept_text">Your number brings %1$s back on any car</string>
+    <string name="phone_not_added">Keep %1$s yours</string>
+    <string name="phone_not_added_text">Add your number so you can get it back</string>
+    <string name="sign_out">Take %1$s off this car</string>
+    <string name="sign_out_text">To use another @name here, take this one off first</string>
+    <string name="sign_out_title">Take %1$s off this car?</string>
+    <string name="sign_out_body">Sharing from this car stops. %1$s and your people stay kept with your number, so you can get it back on any car.</string>
+    <string name="sign_out_needs_number">Keep %1$s yours first, so it isn\'t lost</string>
+    <string name="sign_out_confirm">Take it off</string>
+    <string name="signed_out">%1$s is off this car</string>
 </resources>
