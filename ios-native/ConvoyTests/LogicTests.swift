@@ -119,4 +119,22 @@ final class CarPlayModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(CarPlayModel.listRefresh, 10)
         XCTAssertGreaterThanOrEqual(CarPlayModel.mapRefresh, 60)
     }
+
+    func testWhatSiriSays() {
+        let now: Int64 = 100_000_000
+        func at(_ minutes: Int64) -> SharedPosition { SharedPosition(owner: "s", lat: 42, lng: -83, ts: now - minutes * 60_000, expiresAt: .max) }
+        let place = "near Main St in Royal Oak"
+        XCTAssertEqual(Spoken.whereabouts("Sarah", at(0), now: now, place: place), "Sarah is near Main St in Royal Oak.")
+        XCTAssertEqual(Spoken.whereabouts("Sarah", at(5), now: now, place: place), "Sarah was near Main St in Royal Oak 5 minutes ago.")
+        XCTAssertEqual(Spoken.whereabouts("Sarah", at(25), now: now, place: place), "Sarah is offline. The last update was 25 minutes ago.",
+                       "an old place is never given")
+        XCTAssertEqual(Spoken.whereabouts("Sarah", nil, now: now, place: nil), "Sarah isn't sharing with you right now.")
+        XCTAssertEqual(Spoken.place(street: "Main St", city: nil, region: "Michigan"), "near Main St in Michigan")
+        XCTAssertEqual(Spoken.place(street: nil, city: "Royal Oak", region: nil), "in Royal Oak")
+        XCTAssertNil(Spoken.place(street: "", city: nil, region: nil))
+        XCTAssertEqual(Spoken.sharing([]), "Nobody is sharing with you right now.")
+        XCTAssertEqual(Spoken.sharing(["Dad", "Mia", "Sarah"]), "Dad, Mia and Sarah are sharing with you.")
+        XCTAssertEqual(Spoken.ago(1), "1 minute ago")
+        XCTAssertEqual(Spoken.ago(130), "2 hours ago")
+    }
 }

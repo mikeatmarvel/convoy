@@ -7,6 +7,11 @@
       "source": "functions",
       "codebase": "default",
       "runtime": "nodejs22"
+    },
+    {
+      "source": "voice-test",
+      "codebase": "voice-test",
+      "runtime": "nodejs22"
     }
   ],
   "hosting": {

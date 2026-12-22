@@ -66,6 +66,10 @@ struct ConvoyApp: App {
                     .environment(AppServices.shared.location)
                     .environment(AppServices.shared.alerts)
                     .onOpenURL { _ = AppServices.shared.securer.canHandle($0) }
+                    // Siri listens for the names it was last told about.
+                    .onChange(of: AppServices.shared.store.people.map(AppServices.shared.store.name).sorted()) {
+                        ConvoyShortcuts.updateAppShortcutParameters()
+                    }
                     .onChange(of: phase, initial: true) { _, p in
                         AppServices.shared.location.screen("iphone", visible: p == .active)
                         if p == .active {
