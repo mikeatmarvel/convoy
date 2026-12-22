@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
  *   24 followers · Sharing with 3
  *   This drive · 12 min        Tap to stop sharing
  */
-class HomeScreen(carContext: CarContext) : Screen(carContext) {
+class HomeScreen(carContext: CarContext, private val another: () -> HomeScreen) : Screen(carContext) {
 
     private var lastSignature = ""
     private var lastInvalidateAt = 0L
@@ -68,31 +68,40 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
      * Two maps. With Google Maps on the head unit, the car draws the map itself (PlaceListMapTemplate).
      * Without it (some head units and dev units), Convoy draws its own MapLibre map on a surface
      * (MapWithContentTemplate), which always works. Settings › Map can force either one.
+     *
+     * One main screen keeps one map for life. Going back to a screen must show the same type of
+     * template it had, or the car closes the app (BackFlowViolationException), so after a change in
+     * Settings a new main screen takes this one's place.
      */
+    private val ownMap = wantsOwnMap()
     private val renderer = MapRenderer(carContext)
     private var surfaceSet = false
-    private val mapSwitch = MapSwitch()
 
-    /** Hooks the surface up for Convoy's own map, or releases it for the car's map. @return own map? */
-    private fun applyMapMode(): Boolean {
-        val wanted = !DisplayPrefs.useCarMap(carContext)
-        val own = mapSwitch.next(wanted)
-        // Still on the old map: change on the next refresh, once the car has this template.
-        if (own != wanted) carContext.mainExecutor.execute {
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                mapSwitch.allow(!DisplayPrefs.useCarMap(carContext))) invalidate()
-        }
-        val app = carContext.getCarService(AppManager::class.java)
-        if (own && !surfaceSet) { app.setSurfaceCallback(renderer); surfaceSet = true; renderer.setVehicles(pins()) }
-        else if (!own && surfaceSet) { app.setSurfaceCallback(null); surfaceSet = false }
-        return own
+    private fun wantsOwnMap() = !DisplayPrefs.useCarMap(carContext)
+
+    /** Hooks the surface up for Convoy's own map. */
+    private fun setSurface() {
+        if (!ownMap || surfaceSet) return
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
+        surfaceSet = true
+        renderer.setVehicles(pins())
+    }
+
+    /** The map was changed while this screen was covered: put a new main screen in its place. */
+    private fun replaceIfMapChanged() {
+        if (wantsOwnMap() == ownMap || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        screenManager.push(another())
+        screenManager.remove(this) // lets go of the surface before the new screen asks for it
     }
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onResume(owner: LifecycleOwner) = invalidate()
+            override fun onStart(owner: LifecycleOwner) {
+                // Not now: the screen manager is still in the middle of going back to this screen.
+                if (wantsOwnMap() != ownMap) carContext.mainExecutor.execute { replaceIfMapChanged() }
+            }
 
-            override fun onStop(owner: LifecycleOwner) = mapSwitch.left()
+            override fun onResume(owner: LifecycleOwner) = invalidate()
 
             override fun onDestroy(owner: LifecycleOwner) {
                 if (surfaceSet) carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
@@ -199,7 +208,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     override fun onGetTemplate(): Template {
-        val ownMap = applyMapMode()
+        setSurface()
         val now = ServerClock.now()
         val brand = CarColor.createCustom(ConvoyTokens.BRAND, ConvoyTokens.BRAND_DARK)
         val account = ConvoyBackend.account.value

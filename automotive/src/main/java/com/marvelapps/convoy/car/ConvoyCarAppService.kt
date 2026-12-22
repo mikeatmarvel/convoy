@@ -38,8 +38,11 @@ class ConvoySession : Session() {
         // Location is asked for in context, when the driver first shares. If it's already allowed,
         // start the service so the map shows this car; nothing is sent until the driver shares.
         if (LocationShareService.hasLocationPermission(carContext)) LocationShareService.start(carContext)
-        return HomeScreen(carContext).also { home = it }
+        return newHome()
     }
+
+    /** The main screen makes its own replacement when the map is changed in Settings. */
+    private fun newHome(): HomeScreen = HomeScreen(carContext) { newHome() }.also { home = it }
 
     override fun onNewIntent(intent: Intent) {
         StoreScenes.handle(intent, carContext, carContext.getCarService(ScreenManager::class.java),

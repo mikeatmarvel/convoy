@@ -1,6 +1,5 @@
 package com.marvelapps.convoy
 
-import com.marvelapps.convoy.car.MapSwitch
 import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.data.Freshness
 import org.junit.Assert.assertEquals
@@ -26,21 +25,5 @@ class LogicTest {
         assertEquals("jose", ConvoyBackend.searchToken("  José "))
         assertEquals("ma", ConvoyBackend.searchToken("ma ria"))
         assertEquals("", ConvoyBackend.searchToken("@"))
-    }
-
-    @Test fun map_change_comes_back_on_the_old_map_first() {
-        // true is Convoy's own map, false the car's. A new type right after going back closes the app.
-        val m = MapSwitch()
-        assertEquals(false, m.next(wants = false))
-        assertEquals(false, m.next(wants = true)) // back from Settings: still the map it had
-        assertEquals(true, m.allow(wants = true))
-        assertEquals(true, m.next(wants = true)) // the refresh after it changes the map
-        assertEquals(false, m.allow(wants = true)) // nothing left to change
-
-        // Left again before the refresh arrived: the next return starts on the old map too.
-        assertEquals(true, m.next(wants = false))
-        assertEquals(true, m.allow(wants = false))
-        m.left()
-        assertEquals(true, m.next(wants = false))
     }
 }
