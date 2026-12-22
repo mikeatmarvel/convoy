@@ -51,7 +51,7 @@ final class PeopleSearch {
              p.handle.hasPrefix(exact) ? 1 : 0, p.followers]
         }
         return byAcct.values
-            .filter { $0.acct != store.account.acct && !store.blocked.contains($0.acct) }
+            .filter { $0.acct != store.account.acct && !store.myOtherNames.contains($0.acct) && !store.blocked.contains($0.acct) }
             .sorted { a, b in
                 let (ra, rb) = (rank(a), rank(b))
                 return ra == rb ? a.handle < b.handle : rb.lexicographicallyPrecedes(ra)

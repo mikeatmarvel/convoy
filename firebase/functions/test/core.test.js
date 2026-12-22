@@ -910,3 +910,16 @@ test("a car picks its pin color from the palette; it's public on the profile", a
   assert.equal((await db.ref(`profiles/${A}/color`).get()).val(), "#E52592");
   await assert.rejects(core.setColor("uA", { color: "#123456" }), /colors shown/);
 });
+
+test("search can leave out your other phone names on the same number, but not your car", async () => {
+  const { core, me, A } = await keptOnPhone();
+  const C = (await core.createAccount("spare", { handle: "mja_old", firstName: "Michael", kind: "iphone" })).acct;
+  await core.completeSecure(me, (await core.startSecure("spare")).code);
+  const car2 = await car(core, "uCar", "mjacar", "Michael");
+  await core.completeSecure(me, (await core.startSecure("uCar")).code);
+  assert.deepEqual(await core.myOtherNames("old"), { accts: [C] }, "the spare phone name, not the car");
+  assert.deepEqual(await core.myOtherNames("spare"), { accts: [A] });
+  assert.ok(car2);
+  await core.createAccount("lone", { handle: "nophone", kind: "iphone" });
+  assert.deepEqual(await core.myOtherNames("lone"), { accts: [] }, "no number, nothing to leave out");
+});

@@ -24,6 +24,8 @@ final class ConvoyStore {
     private(set) var profile: Profile?
     private(set) var myName = MyName()
     private(set) var security: Security?
+    /// Your other phone names kept with the same number. Search leaves them out, like your own.
+    private(set) var myOtherNames: Set<String> = []
 
     private(set) var following: Set<String> = []
     /// Everyone following this phone. Following never shares location.
@@ -285,7 +287,7 @@ final class ConvoyStore {
         accountSubs = []
         profileSubs.values.forEach { $0() }
         profileSubs = [:]
-        profile = nil; security = nil; myName = MyName(); driversValue = [:]; activeDriver = nil
+        profile = nil; security = nil; myOtherNames = []; myName = MyName(); driversValue = [:]; activeDriver = nil
         following = []; followers = []; blocked = []; profiles = [:]
         session = nil; sessionKnown = false; grantsRaw = [:]; invitedRaw = [:]; sharedRaw = [:]; invitesRaw = [:]
         pending = nil; lastSent = nil
@@ -305,7 +307,9 @@ final class ConvoyStore {
             listen("accounts/\(acct)") { [weak self] v in
                 guard let self else { return }
                 let d = v as? [String: Any]
+                let wasSecured = self.security?.secured == true
                 self.security = d.map { Security(secured: $0["securedAt"] != nil, secureBy: ($0["secureBy"] as? NSNumber)?.int64Value) }
+                if self.security?.secured == true, !wasSecured { self.loadMyOtherNames(for: acct) }
                 self.activeDriver = d?["activeDriver"] as? String
                 self.refreshMyName()
             },
@@ -352,6 +356,14 @@ final class ConvoyStore {
                 self.watchProfiles()
             },
         ]
+    }
+
+    /// A server without this answers with an error; search then just shows them, as before.
+    private func loadMyOtherNames(for acct: String) {
+        Task { [weak self] in
+            guard let self, let r = try? await self.backend.call("myOtherNames") else { return }
+            if self.account.acct == acct { self.myOtherNames = Set(r["accts"] as? [String] ?? []) }
+        }
     }
 
     private func refreshMyName() {
