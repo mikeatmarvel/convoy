@@ -391,7 +391,7 @@ class ShareScreen(
 }
 
 /**
- * The notification carries the Share button, so after the first share (the moment it
+ * One notification carries the Share button and another says who wants to connect, so after the first share (the moment it
  * becomes useful) ask once to show notifications. Never asked again.
  */
 fun askNotificationsOnce(carContext: CarContext) {
@@ -401,7 +401,7 @@ fun askNotificationsOnce(carContext: CarContext) {
     val prefs = carContext.getSharedPreferences("consent", android.content.Context.MODE_PRIVATE)
     if (prefs.getBoolean("notif_asked", false)) return
     prefs.edit().putBoolean("notif_asked", true).apply()
-    runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> } }
+    runCatching { carContext.requestPermissions(listOf(perm)) { _, _ -> com.marvelapps.convoy.alerts.RequestAlerts.refresh(carContext.applicationContext) } }
 }
 
 /** Who can see this car right now, with a switch to stop each one, and one to stop everyone. */

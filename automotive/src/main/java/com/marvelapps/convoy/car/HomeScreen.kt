@@ -99,6 +99,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                         ConvoyBackend.shared, ConvoyBackend.profiles, ConvoyBackend.localFix,
                         ConvoyBackend.invited, ConvoyBackend.invites, ConvoyBackend.security,
                         ConvoyBackend.pending, Connectivity.status,
+                        ConvoyBackend.followers, ConvoyBackend.following, ConvoyBackend.blocked,
                     ).collect {
                         if (surfaceSet) renderer.setVehicles(pins())
                         offerSetupOnce()
@@ -158,7 +159,7 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     private fun signature(): String {
         val now = ServerClock.now()
         return "${ConvoyBackend.account.value}|${ConvoyBackend.profile.value}|${ConvoyBackend.grants.value.keys}|" +
-            "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|" +
+            "${ConvoyBackend.invited.value.keys}|${ConvoyBackend.invites.value.keys}|${requests()}|" +
             "${ConvoyBackend.session.value?.id}|${ConvoyBackend.security.value}|${ConvoyBackend.pending.value}|${Connectivity.status.value}|${secureTimeText(carContext)}|${LocationConsent.nextStep(carContext)}|" +
             ConvoyBackend.shared.value.values.joinToString { "${it.owner}:${it.lat}:${it.lng}:${statusText(it, now)}" } +
             ConvoyBackend.profiles.value.toString() + ConvoyBackend.localFix.value.toString()
@@ -179,6 +180,9 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         lastInvalidateAt = SystemClock.elapsedRealtime()
         invalidate()
     }
+
+    /** Waiting for an answer, with their profile loaded so the row can name them. */
+    private fun requests(): List<String> = ConvoyBackend.waiting().filter { it in ConvoyBackend.profiles.value }.sorted()
 
     private fun statusText(s: ConvoyBackend.Shared, now: Long): String {
         val source = carContext.getString(if (s.source == "car") R.string.from_car else R.string.from_phone)
@@ -286,7 +290,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         // Nothing to list (not sharing, nobody sharing with you, no invites): one short row, so the
         // panel stays as small as the car allows. An empty-list message would fill the whole panel.
         val nothingToList = pending?.action != "start" && (ConvoyBackend.session.value == null || (grants.isEmpty() && ConvoyBackend.invited.value.isEmpty())) &&
-            ConvoyBackend.shared.value.values.none { it.expiresAt > now } && ConvoyBackend.invites.value.isEmpty()
+            ConvoyBackend.shared.value.values.none { it.expiresAt > now } && ConvoyBackend.invites.value.isEmpty() &&
+            requests().isEmpty()
         if (nothingToList) {
             addRow(
                 Row.Builder()
@@ -321,8 +326,25 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
-        // Invites waiting for this car's answer.
-        ConvoyBackend.invites.value.values.sortedByDescending { it.since }.forEach { inv ->
+        // People who added this car: one row, however many there are.
+        val requests = requests()
+        if (requests.isNotEmpty()) addRow(
+            Row.Builder()
+                .setTitle(
+                    if (requests.size == 1) carContext.getString(R.string.request_row_one, joinNames(carContext, requests))
+                    else carContext.getString(R.string.request_row_many, requests.size)
+                )
+                .addText(carContext.getString(R.string.invite_row_text))
+                .setImage(icon(R.drawable.ic_person, brand), Row.IMAGE_TYPE_ICON)
+                .setBrowsable(true)
+                .setOnClickListener {
+                    screenManager.push(if (requests.size == 1) RequestScreen(carContext, requests.first()) else RequestsScreen(carContext))
+                }
+                .build()
+        )
+
+        // Offers to share from people who haven't added this car.
+        ConvoyBackend.invites.value.values.filter { it.owner !in requests }.sortedByDescending { it.since }.forEach { inv ->
             val handle = ConvoyBackend.profiles.value[inv.owner]?.handle ?: return@forEach
             addRow(
                 Row.Builder()

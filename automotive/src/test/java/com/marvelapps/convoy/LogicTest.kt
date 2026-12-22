@@ -1,5 +1,6 @@
 package com.marvelapps.convoy
 
+import com.marvelapps.convoy.alerts.RequestAlerts
 import com.marvelapps.convoy.data.ConvoyBackend
 import com.marvelapps.convoy.data.Freshness
 import org.junit.Assert.assertEquals
@@ -16,6 +17,16 @@ class LogicTest {
         assertEquals(Freshness.OFFLINE, Freshness.of(now - 10 * 60_000, now))
         assertEquals(5, Freshness.minutesAgo(now - 5 * 60_000 - 10, now))
         assertEquals(0, Freshness.minutesAgo(now + 60_000, now)) // a fix "from the future" is just now
+    }
+
+    @Test fun only_people_who_asked_and_got_no_answer_are_waiting() {
+        assertEquals(setOf("new"), ConvoyBackend.waiting(followers = setOf("new", "friend", "blocked"), following = setOf("friend", "other"), blocked = setOf("blocked")))
+    }
+
+    @Test fun only_a_request_notification_opens_a_request() {
+        assertEquals("a1", RequestAlerts.requestFrom("request", "a1"))
+        assertEquals(null, RequestAlerts.requestFrom("request", ""))
+        assertEquals(null, RequestAlerts.requestFrom(null, "a1"))
     }
 
     @Test fun search_tokens_match_the_server_index() {

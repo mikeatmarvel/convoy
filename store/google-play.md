@@ -16,4 +16,5 @@ Title, short description, full description and release notes: `fastlane/metadata
 
 - AAOS screenshots from the Automotive (1024p landscape) and Automotive Portrait emulator profiles
 - Privacy policy URL (location, battery and phone number collected)
+- Data safety, from the version with "wants to connect" notifications: **Device or other IDs** is collected (the Firebase notification address), for app functionality, not shared, and deleted with the @name
 - Data safety form and background-location declaration with a short video
