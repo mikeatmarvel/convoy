@@ -32,4 +32,4 @@ YOURS TO CONTROL
 • No ads
 
 GOOD TO KNOW
-Sharing stays on until you pause it, even when your iPhone is locked. That can use more battery. Convoy needs an internet connection, and it doesn't give turn-by-turn directions itself.
+Sharing stays on until you pause it, even when your iPhone is locked or Convoy is closed. That can use more battery. Convoy needs an internet connection, and it doesn't give turn-by-turn directions itself.
