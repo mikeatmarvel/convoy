@@ -45,7 +45,7 @@ async function push(addresses, { title, body, data }) {
   const res = await admin.messaging().sendEachForMulticast({
     tokens: addresses, notification: { title, body }, data,
     apns: { payload: { aps: { sound: "default", threadId: "requests" } } },
-    android: { priority: "high", notification: { tag: `${data.type}-${data.from}` } },
+    android: { priority: "high", notification: { tag: `${data.type}-${data.acct}` } },
   });
   const codes = res.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
   // Anything else, such as "messaging/third-party-auth-error" (Apple's push key), needs a look.

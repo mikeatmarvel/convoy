@@ -642,7 +642,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
       const gone = await push(addresses, {
         title: `${prof.driverFirst || at} wants to connect`,
         body: prof.driverFirst ? `Open Convoy to approve ${at} or say no thanks.` : "Open Convoy to approve or say no thanks.",
-        data: { type: "request", from },
+        data: { type: "request", acct: from }, // not "from": Firebase keeps that name for itself
       });
       const updates = {};
       for (const [u, list] of byUid) for (const a of list) if ((gone || []).includes(a)) updates[`fcmTokens/${u}/${a}`] = null;

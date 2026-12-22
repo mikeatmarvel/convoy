@@ -655,7 +655,7 @@ test("asking to connect notifies the other person's iPhone once, and saying yes 
   await core.follow("uA", B);
   assert.deepEqual(sent, [{
     addresses: ["phoneB"], title: "Michael wants to connect",
-    body: "Open Convoy to approve @antaranfamily or say no thanks.", data: { type: "request", from: A },
+    body: "Open Convoy to approve @antaranfamily or say no thanks.", data: { type: "request", acct: A },
   }]);
   // The same request as a share offer, and asking again after a no, stay quiet.
   assert.equal((await core.startShare("uA", { recipients: [B], scope: "open" })).results[B], "invited");
