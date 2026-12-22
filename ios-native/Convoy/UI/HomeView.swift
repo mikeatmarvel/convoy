@@ -5,7 +5,7 @@ import SwiftUI
 /// at the bottom where you are, Share, and + for people.
 struct HomeView: View {
     enum Sheet: Identifiable {
-        case people, choose, settings, secure, location, keepsGoing
+        case people, requests, choose, settings, secure, location, keepsGoing
         case person(String)
         var id: String { if case .person(let a) = self { return a } else { return "\(self)" } }
     }
@@ -31,6 +31,7 @@ struct HomeView: View {
             .sheet(item: $sheet, onDismiss: { let next = afterSheet; afterSheet = nil; next?() }) { s in
                 switch s {
                 case .people: PeopleView()
+                case .requests: PeopleView(searchesWhenEmpty: false)
                 case .choose: PeopleView(start: { afterSheet = share })
                 case .settings: SettingsView()
                 case .secure: SheetPage(title: "") { KeepNameView { sheet = nil } }
@@ -47,7 +48,7 @@ struct HomeView: View {
                 if on, !explainedKeepsGoing { explainedKeepsGoing = true; sheet = .keepsGoing }
             }
             .onChange(of: alerts.openRequests, initial: true) { _, open in
-                if open { alerts.openRequests = false; sheet = .people }
+                if open { alerts.openRequests = false; sheet = .requests }
             }
             .onChange(of: store.localFix != nil, initial: true) { _, has in if has, !framed { fit() } }
     }
