@@ -71,10 +71,17 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
      */
     private val renderer = MapRenderer(carContext)
     private var surfaceSet = false
+    private val mapSwitch = MapSwitch()
 
     /** Hooks the surface up for Convoy's own map, or releases it for the car's map. @return own map? */
     private fun applyMapMode(): Boolean {
-        val own = !DisplayPrefs.useCarMap(carContext)
+        val wanted = !DisplayPrefs.useCarMap(carContext)
+        val own = mapSwitch.next(wanted)
+        // Still on the old map: change on the next refresh, once the car has this template.
+        if (own != wanted) carContext.mainExecutor.execute {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                mapSwitch.allow(!DisplayPrefs.useCarMap(carContext))) invalidate()
+        }
         val app = carContext.getCarService(AppManager::class.java)
         if (own && !surfaceSet) { app.setSurfaceCallback(renderer); surfaceSet = true; renderer.setVehicles(pins()) }
         else if (!own && surfaceSet) { app.setSurfaceCallback(null); surfaceSet = false }
@@ -84,6 +91,8 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) = invalidate()
+
+            override fun onStop(owner: LifecycleOwner) = mapSwitch.left()
 
             override fun onDestroy(owner: LifecycleOwner) {
                 if (surfaceSet) carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
