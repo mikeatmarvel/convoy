@@ -42,13 +42,14 @@
 
     <!-- Google Play "prominent disclosure", shown right before Android's location dialogs. Each
          message must keep: "collects", "location", what it's for, and "even when the app is closed
-         or not in use". Play rejected the app without them. Agree works only while parked. -->
+         or not in use". Play rejected the app without them. The car cuts a message off after two
+         lines, so stay under 120 characters. Agree works only while parked. -->
     <string name="perm_title">Share this car\'s location?</string>
-    <string name="perm_message">Convoy collects this car\'s location to show it on your map and share it live with people you choose, even when the app is closed or not in use. It\'s sent only while you\'re sharing.</string>
+    <string name="perm_message">Convoy collects location data to share this car with people you choose, even when the app is closed or not in use.</string>
     <string name="perm_bg_title">Share location when Convoy is closed?</string>
-    <string name="perm_bg_message">Convoy collects this car\'s location in the background so people you share with can see it, even when the app is closed or not in use. Next, choose \"Allow all the time.\"</string>
+    <string name="perm_bg_message">Convoy collects location data to share this car even when the app is closed or not in use. Next: \"Allow all the time.\"</string>
     <string name="perm_off_title">Convoy can\'t use your location</string>
-    <string name="perm_off_message">Convoy collects this car\'s location to share it live with people you choose, even when the app is closed or not in use. To allow it, turn on location for Convoy in Settings.</string>
+    <string name="perm_off_message">Convoy collects location data to share this car, even when the app is closed or not in use. Turn it on in Settings.</string>
     <string name="perm_agree">Agree</string>
     <string name="perm_not_now">Not now</string>
     <string name="perm_open_settings">Open Settings</string>
