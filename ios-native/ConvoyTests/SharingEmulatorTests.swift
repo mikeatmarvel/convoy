@@ -224,7 +224,7 @@ final class SharingEmulatorTests: XCTestCase {
         let ann = a.account.acct!, ben = b.account.acct!
         try await a.startShare([ben])
         try await wait("sharing") { a.isPublisher }
-        a.report(fix(42.3314, -83.0458))
+        a.report(fix: fix(42.3314, -83.0458))
         try await wait("asked") { b.askBack == [ann] }
         XCTAssertFalse(b.isSharing, "being shared with never starts a share")
 
