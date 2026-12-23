@@ -654,7 +654,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
       const at = `@${prof.handle}`;
       const gone = await push(addresses, {
         title: `${prof.driverFirst || at} wants to connect`,
-        body: prof.driverFirst ? `Open Convoy to approve ${at} or say no thanks.` : "Open Convoy to approve or say no thanks.",
+        body: prof.driverFirst ? `Approve ${at} or say no thanks.` : "Approve or say no thanks.",
         data: { type: "request", acct: from }, // not "from": Firebase keeps that name for itself
       });
       const updates = {};

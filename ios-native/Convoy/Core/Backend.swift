@@ -79,9 +79,12 @@ final class Backend {
         db.isPersistenceEnabled = false
     }
 
-    func call(_ name: String, _ data: [String: Any] = [:]) async throws -> [String: Any] {
+    /// `timeout` in seconds, for when iOS allows little time; Firebase waits 70.
+    func call(_ name: String, _ data: [String: Any] = [:], timeout: TimeInterval? = nil) async throws -> [String: Any] {
         do {
-            let result = try await functions.httpsCallable(name).call(data)
+            let callable = functions.httpsCallable(name)
+            if let timeout { callable.timeoutInterval = timeout }
+            let result = try await callable.call(data)
             return result.data as? [String: Any] ?? [:]
         } catch let e as NSError where e.domain == FunctionsErrorDomain {
             let details = e.userInfo[FunctionsErrorDetailsKey] as? [String: Any]

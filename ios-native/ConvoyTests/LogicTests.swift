@@ -1,4 +1,5 @@
 import CoreLocation
+import UserNotifications
 import XCTest
 @testable import Convoy
 
@@ -38,6 +39,18 @@ final class LogicTests: XCTestCase {
         XCTAssertTrue(RequestAlerts.allows(.authorized))
         XCTAssertFalse(RequestAlerts.allows(.denied))
         XCTAssertFalse(RequestAlerts.allows(nil))
+    }
+
+    func testNotificationButtonsAnswerOnlyRequests() {
+        let request: [AnyHashable: Any] = ["type": "request", "acct": "a"]
+        XCTAssertEqual(RequestAlerts.answer("approve", request)?.acct, "a")
+        XCTAssertEqual(RequestAlerts.answer("approve", request)?.yes, true)
+        XCTAssertEqual(RequestAlerts.answer("no-thanks", request)?.yes, false)
+        XCTAssertNil(RequestAlerts.answer(UNNotificationDefaultActionIdentifier, request), "a tap only opens it")
+        XCTAssertNil(RequestAlerts.answer("approve", ["type": "request"]))
+        XCTAssertNil(RequestAlerts.answer("approve", ["type": "other", "acct": "a"]))
+        XCTAssertEqual(RequestAlerts.buttons.identifier, "request", "the server sends this name (wire.js)")
+        XCTAssertTrue(RequestAlerts.buttons.actions.allSatisfy { $0.options.contains(.authenticationRequired) && !$0.options.contains(.foreground) })
     }
 
     func testDistanceUnits() {

@@ -655,7 +655,7 @@ test("asking to connect notifies the other person's iPhone once, and saying yes 
   await core.follow("uA", B);
   assert.deepEqual(sent, [{
     addresses: ["phoneB"], title: "Michael wants to connect",
-    body: "Open Convoy to approve @antaranfamily or say no thanks.", data: { type: "request", acct: A },
+    body: "Approve @antaranfamily or say no thanks.", data: { type: "request", acct: A },
   }]);
   // The same request as a share offer, and asking again after a no, stay quiet.
   assert.equal((await core.startShare("uA", { recipients: [B], scope: "open" })).results[B], "invited");
@@ -677,7 +677,7 @@ test("a share offer alone notifies too; without a first name it says the @name",
   await core.startShare("uA", { recipients: [B], scope: "open" });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].title, "@antaranfamily wants to connect");
-  assert.equal(sent[0].body, "Open Convoy to approve or say no thanks.");
+  assert.equal(sent[0].body, "Approve or say no thanks.");
 });
 
 test("no notification for someone blocked, or a phone that never allowed them", async () => {

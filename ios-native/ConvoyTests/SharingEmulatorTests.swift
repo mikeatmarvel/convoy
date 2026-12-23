@@ -336,6 +336,55 @@ final class SharingEmulatorTests: XCTestCase {
         try await waitForServer(path, [])
     }
 
+    func testAnswersFromANotification() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy"), dee = try await phone("Dee")
+        let (a, b, c, d) = (al.account.acct!, bea.account.acct!, cy.account.acct!, dee.account.acct!)
+
+        // Not sharing: approving connects them and shares nothing.
+        try await bea.setFollowing(a, true)
+        try await al.answerRequest(b, yes: true)
+        try await wait("connected") { al.connections.contains(b) && bea.connections.contains(a) }
+        XCTAssertTrue(al.chosen.contains(b))
+        XCTAssertNil(al.session)
+        XCTAssertTrue(bea.shared.isEmpty)
+
+        // Sharing: the next person sees Al at once, as when approving on the screen.
+        al.report(fix: fix(42.33, -83.05))
+        try await al.startShare([b])
+        try await wait("Bea sees Al") { !bea.shared.isEmpty }
+        try await cy.setFollowing(a, true)
+        try await al.answerRequest(c, yes: true)
+        try await wait("Cy sees Al") { cy.shared.first?.owner == a }
+
+        // No thanks takes the request away and shares nothing.
+        try await dee.setFollowing(a, true)
+        try await wait("Dee asks") { al.requests.contains(d) }
+        try await al.answerRequest(d, yes: false)
+        try await wait("no request") { !al.requests.contains(d) && !dee.following.contains(a) }
+        XCTAssertTrue(dee.shared.isEmpty)
+
+        // Taken back before the answer: approving doesn't turn into asking them.
+        try await al.answerRequest(d, yes: true)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(al.following.contains(d))
+        // Someone already approved isn't removed by an old notification.
+        try await al.answerRequest(b, yes: false)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(al.connections.contains(b))
+    }
+
+    func testApprovingAnOfferFromANotification() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        bea.report(fix: fix(42.5, -83))
+        try await bea.startShare([a])
+        try await wait("offer") { al.requests.contains(b) }
+        try await al.answerRequest(b, yes: true)
+        try await wait("Al sees Bea") { al.shared.first?.owner == b }
+        XCTAssertTrue(al.following.contains(b))
+        XCTAssertNil(al.session, "Al still shares nothing")
+    }
+
     /// Waits until the keys at a path only the server can read are these.
     private func waitForServer(_ path: String, _ keys: Set<String>) async throws {
         var r = URLRequest(url: URL(string: "http://\(config.emulatorHost!):\(BackendConfig.databasePort)/\(path).json?ns=demo-convoy")!)

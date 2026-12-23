@@ -160,6 +160,34 @@ final class ConvoyStore {
         if followers.contains(acct) { try await removeFollower(acct) }
     }
 
+    /// An answer from the notification's buttons: the same steps as `connect` and `decline`. iOS may have
+    /// just started Convoy for it, or woken it after hours, so what's on hand can be missing or old.
+    /// This asks the server where things stand, and waits only as long as iOS lets it run.
+    func answerRequest(_ acct: String, yes: Bool) async throws {
+        let r = try await SharedReader(backend: backend).request(from: acct)
+        func call(_ name: String, _ data: [String: Any]) async throws -> [String: Any] {
+            try await backend.call(name, data, timeout: 8)
+        }
+        guard yes else {
+            if r.offered { _ = try await call("declineInvite", ["owner": acct]) }
+            // Someone approved in the meantime stays.
+            if r.asked, !r.added { _ = try await call("removeFollower", ["acct": acct]) }
+            return
+        }
+        // Taken back since: approving now would be asking them.
+        guard r.asked || r.offered else { return say("That request isn't there any more", error: true) }
+        if r.offered {
+            do { _ = try await call("acceptInvite", ["owner": acct]) } catch { if !r.asked { throw error } }
+        }
+        _ = try await call("follow", ["acct": acct])
+        remember(acct, true, for: r.me)
+        if r.sharing {
+            let results = try await call("startShare", ["recipients": [acct], "scope": Self.openScope])["results"] as? [String: String] ?? [:]
+            let answer = ShareAnswer(action: .start, results: results)
+            if !answer.succeeded { say(answer) }
+        }
+    }
+
     /// Ends the connection both ways. Someone sharing with this phone stays visible until they stop.
     func remove(_ acct: String) async throws {
         remember(acct, false)
@@ -180,6 +208,14 @@ final class ConvoyStore {
     func remember(_ acct: String, _ on: Bool) {
         if on { chosen.insert(acct) } else { chosen.remove(acct) }
         if let me = account.acct { defaults.set(Array(chosen), forKey: "chosen.\(me)") }
+    }
+
+    /// The same before this phone's account has loaded, which reads the saved list when it does.
+    private func remember(_ acct: String, _ on: Bool, for me: String) {
+        if account.acct == me { return remember(acct, on) }
+        var saved = Set(defaults.stringArray(forKey: "chosen.\(me)") ?? [])
+        if on { saved.insert(acct) } else { saved.remove(acct) }
+        defaults.set(Array(saved), forKey: "chosen.\(me)")
     }
 
     /// The switch beside someone: who sees this phone while sharing, who will when it isn't.

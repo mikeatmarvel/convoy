@@ -149,9 +149,10 @@ without "Always" a closed app sends nothing and people see your last position ge
 **Notifications.** One kind: someone wants to connect. Onboarding asks last, and People and Settings
 offer it to anyone who wasn't asked. `RequestAlerts` registers with Firebase Messaging by installation
 ID and saves it in `fcmTokens/{uid}`; `alertRequest` in `core.js` sends, at most once per person in 30
-days. A tap opens People. It needs Apple's push key in the Firebase console (Project settings > Cloud
-Messaging), and the local emulators never send. To try the tap on a simulator, save
-`{"aps":{"alert":{"title":"Sam wants to connect"}},"type":"request"}` as `request.apns` and run
+days. A tap opens People. Its buttons, Approve and No thanks, answer without opening Convoy once the
+iPhone is unlocked (`answerRequest` in `ConvoyStore`); an answer that fails puts the notification back. It needs Apple's push key in the Firebase console (Project settings > Cloud
+Messaging), and the local emulators never send. To try it on a simulator, save
+`{"aps":{"alert":{"title":"Sam wants to connect"},"category":"request"},"type":"request","acct":"<Sam's account ID>"}` as `request.apns` and run
 `xcrun simctl push booted com.marvelapps.convoy request.apns`.
 
 **Getting a name back.** This phone's anonymous sign-in is lost with a reinstall. A name kept with a

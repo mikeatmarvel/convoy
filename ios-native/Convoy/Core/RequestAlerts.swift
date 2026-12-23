@@ -8,7 +8,8 @@ import UserNotifications
 ///
 /// This phone registers for it only after iOS says it's allowed, and only with the real server
 /// (Firebase Messaging can't reach a local one). The address it gets goes to `fcmTokens/{uid}`, which
-/// only the server reads. Tapping the notification opens People, where the request waits.
+/// only the server reads. Tapping the notification opens People, where the request waits. Its Approve
+/// and No thanks buttons answer without opening Convoy, once the iPhone is unlocked.
 @MainActor
 @Observable
 final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, MessagingDelegate {
@@ -32,6 +33,7 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// Before the app finishes launching, or a tap that launched it is lost.
     func start() {
         center.delegate = self
+        center.setNotificationCategories([Self.buttons])
         if usesRealServer { Messaging.messaging().delegate = self }
     }
 
@@ -67,6 +69,43 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     nonisolated static func isRequest(_ info: [AnyHashable: Any]) -> Bool { info["type"] as? String == "request" }
 
+    // MARK: Buttons
+
+    nonisolated static let approve = "approve", noThanks = "no-thanks"
+
+    /// Approving can share this phone's location, so both ask for the iPhone to be unlocked: whoever
+    /// picks up a locked one can't answer. The server names this category in the notification.
+    nonisolated static let buttons = UNNotificationCategory(identifier: "request", actions: [
+        UNNotificationAction(identifier: approve, title: "Approve", options: .authenticationRequired),
+        UNNotificationAction(identifier: noThanks, title: "No thanks", options: [.authenticationRequired, .destructive]),
+    ], intentIdentifiers: [])
+
+    /// Whose request a button answered, and how. Nil for a plain tap or anything else.
+    nonisolated static func answer(_ action: String, _ info: [AnyHashable: Any]) -> (acct: String, yes: Bool)? {
+        guard isRequest(info), let acct = info["acct"] as? String, !acct.isEmpty, [approve, noThanks].contains(action) else { return nil }
+        return (acct, action == approve)
+    }
+
+    /// iOS takes the notification away when a button is pressed and gives Convoy about 30 seconds.
+    private func answer(_ acct: String, yes: Bool, title: String) async {
+        let app = UIApplication.shared
+        var time = UIBackgroundTaskIdentifier.invalid
+        time = app.beginBackgroundTask { app.endBackgroundTask(time); time = .invalid }
+        defer { if time != .invalid { app.endBackgroundTask(time) } }
+        do { try await store.answerRequest(acct, yes: yes) } catch {
+            log("Answer from a notification failed: \(error.localizedDescription)")
+            // The person thinks they answered. Put it back, buttons included, so they can try again.
+            let again = UNMutableNotificationContent()
+            again.title = title
+            again.body = "Your answer didn't go through. Try again."
+            again.sound = .default
+            again.threadIdentifier = "requests"
+            again.categoryIdentifier = Self.buttons.identifier
+            again.userInfo = ["type": "request", "acct": acct]
+            try? await center.add(UNNotificationRequest(identifier: "request-\(acct)", content: again, trigger: nil))
+        }
+    }
+
     // MARK: Callbacks
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistration installationId: String?) {
@@ -85,9 +124,12 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
-        let opens = response.actionIdentifier == UNNotificationDefaultActionIdentifier && Self.isRequest(response.notification.request.content.userInfo)
+        let content = response.notification.request.content, title = content.title
+        let opens = response.actionIdentifier == UNNotificationDefaultActionIdentifier && Self.isRequest(content.userInfo)
+        let answer = Self.answer(response.actionIdentifier, content.userInfo)
         Task { @MainActor in
             if opens { self.openRequests = true }
+            if let answer { await self.answer(answer.acct, yes: answer.yes, title: title) }
             done()
         }
     }
