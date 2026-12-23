@@ -6,7 +6,7 @@ import SwiftUI
 struct HomeView: View {
     enum Sheet: Identifiable {
         case people, requests, choose, settings, secure, location, keepsGoing
-        case person(String)
+        case person(String), shareBack(String)
         var id: String { if case .person(let a) = self { return a } else { return "\(self)" } }
     }
 
@@ -38,6 +38,7 @@ struct HomeView: View {
                 case .location: LocationAsk { sheet = nil }.onDisappear { if location.allowed { afterPermission?() }; afterPermission = nil }
                 case .keepsGoing: KeepsGoingView()
                 case .person(let acct): PersonView(acct: acct)
+                case .shareBack(let acct): ShareBackAsk(acct: acct) { afterSheet = { withLocation { store.perform { try await $0.shareBack(acct) } } } }
                 }
             }
             .onChange(of: store.visible.map(\.owner).sorted()) { old, new in
@@ -49,6 +50,9 @@ struct HomeView: View {
             }
             .onChange(of: alerts.openRequests, initial: true) { _, open in
                 if open { alerts.openRequests = false; sheet = .requests }
+            }
+            .onChange(of: alerts.openShareBack, initial: true) { _, acct in
+                if let acct { alerts.openShareBack = nil; sheet = .shareBack(acct) }
             }
             .onChange(of: store.localFix != nil, initial: true) { _, has in if has, !framed { fit() } }
     }
@@ -120,6 +124,9 @@ struct HomeView: View {
         if let first = store.requests.first {
             let n = store.requests.count
             return Alert(symbol: "person.fill.questionmark", title: n == 1 ? "\(store.name(first)) wants to connect" : "\(n) people want to connect", tint: .brand, opens: .people)
+        }
+        if let first = store.askBack.first {
+            return Alert(symbol: "person.2.fill", title: "\(store.name(first)) is sharing with you", detail: "Share back?", tint: .brand, opens: .shareBack(first))
         }
         if store.security?.secured == false { return Alert(symbol: "checkmark.seal", title: "Keep \(store.profile?.at ?? "your @name") yours", detail: keepText, opens: .secure) }
         return nil

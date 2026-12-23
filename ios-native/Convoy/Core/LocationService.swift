@@ -121,6 +121,24 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.requestLocation()
     }
 
+    /// Someone this phone shares with opened Convoy, and iOS woke it to answer: send where it is now.
+    /// Does nothing unless a share from this phone is running. True once the server has the position.
+    /// iOS gives about 30 seconds.
+    func answer() async -> Bool {
+        let asked = Date()
+        guard sharing else { return false }
+        store.reconnect()
+        while -asked.timeIntervalSinceNow < 8, !store.sessionKnown { try? await Task.sleep(for: .milliseconds(250)) }
+        apply()
+        guard store.isPublisher, allowed else { return false }
+        manager.requestLocation()
+        while -asked.timeIntervalSinceNow < 24 {
+            if let at = store.acceptedAt, at > asked { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         MainActor.assumeIsolated {
             authorization = m.authorizationStatus

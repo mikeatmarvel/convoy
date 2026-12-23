@@ -23,3 +23,23 @@ struct KeepsGoingView: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+/// Someone shares with this phone and it doesn't share with them. One tap and they see each other,
+/// until either pauses. Never on by itself: being seen is always this person's own yes.
+struct ShareBackAsk: View {
+    let acct: String
+    let share: () -> Void
+    @Environment(ConvoyStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let name = store.name(acct)
+        Page(title: "\(name) is sharing with you",
+             text: "Share back and \(name) sees you on the map too. It stays on until you pause, even with your phone locked or Convoy closed.") {
+        } action: {
+            Button("Share back") { share(); dismiss() }.buttonStyle(PrimaryButton()).accessibilityIdentifier("share-back")
+            Button("Not now") { store.answerBack([acct]); dismiss() }.buttonStyle(TonalButton()).accessibilityIdentifier("share-back-not-now")
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

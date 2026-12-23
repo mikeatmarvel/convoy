@@ -35,6 +35,10 @@ final class LogicTests: XCTestCase {
     func testOnlyARequestNotificationOpensPeople() {
         XCTAssertTrue(RequestAlerts.isRequest(["type": "request", "acct": "a"]))
         XCTAssertFalse(RequestAlerts.isRequest(["requestId": "a"]))
+        XCTAssertTrue(RequestAlerts.isLocate(["type": "locate"]))
+        XCTAssertEqual(RequestAlerts.shareBack(["type": "shareback", "acct": "a"]), "a")
+        XCTAssertNil(RequestAlerts.shareBack(["type": "request", "acct": "a"]))
+        XCTAssertFalse(RequestAlerts.isLocate(["type": "request", "acct": "a"]))
         XCTAssertTrue(RequestAlerts.allows(.authorized))
         XCTAssertFalse(RequestAlerts.allows(.denied))
         XCTAssertFalse(RequestAlerts.allows(nil))

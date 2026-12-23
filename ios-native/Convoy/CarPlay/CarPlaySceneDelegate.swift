@@ -11,6 +11,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         coordinator = CarPlayCoordinator(store: services.store, location: services.location, interface: interfaceController, scene: scene)
         coordinator?.start()
         services.location.screen("carplay", visible: true)
+        services.store.findPeople()
     }
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {

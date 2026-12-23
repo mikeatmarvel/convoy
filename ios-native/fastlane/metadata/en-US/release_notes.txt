@@ -1,4 +1,8 @@
-Know when someone wants to connect. Turn on notifications in Settings, and Convoy tells you when someone adds you. It's the only one we send.
+See people where they are now. When you open Convoy, it asks the iPhones of people sharing with you for a current position. They don't have to do anything.
+
+Share back in one tap. When someone shares with you, Convoy asks if you want them to see you too.
+
+Know when someone wants to connect, or shares with you. Turn on notifications in Settings.
 
 Ask Siri. Say "Where is Sarah in Convoy?" or "Who's sharing with me in Convoy?" You'll only hear about people who are sharing with you.
 

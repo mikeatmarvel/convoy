@@ -162,6 +162,15 @@
         ]
       }
     },
+    "wakeTokens": {
+      "$uid": {
+        "$token": {
+          ".read": false,
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    },
     "fcmTokens": {
       "$uid": {
         "$token": {

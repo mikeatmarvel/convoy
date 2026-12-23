@@ -35,9 +35,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// Phone sign-in refuses to start unless this reaches Firebase Auth: it checks first with a
-    /// notification of its own. Convoy's notifications (RequestAlerts) don't come through here.
+    /// notification of its own. Convoy's visible notifications (RequestAlerts) don't come through here;
+    /// its silent one does, when someone this phone shares with wants to see where it is.
     func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
                      fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        if RequestAlerts.isLocate(info), !Self.isTestHost {
+            Task { @MainActor in done(await AppServices.shared.location.answer() ? .newData : .noData) }
+            return
+        }
         for app in (FirebaseApp.allApps ?? [:]).values where Auth.auth(app: app).canHandleNotification(info) { break }
         done(.noData)
     }
@@ -74,6 +79,7 @@ struct ConvoyApp: App {
                         AppServices.shared.location.screen("iphone", visible: p == .active)
                         if p == .active {
                             AppServices.shared.store.refresh()
+                            AppServices.shared.store.findPeople()
                             AppServices.shared.alerts.clear()
                             Task { await AppServices.shared.alerts.refresh() }
                         }

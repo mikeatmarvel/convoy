@@ -218,6 +218,24 @@ final class SharingEmulatorTests: XCTestCase {
         try await wait("apart") { al.grants.isEmpty && al.following.isEmpty && al.followers.isEmpty && al.audience.isEmpty && bea.following.isEmpty }
     }
 
+    func testShareBackIsAskedOnceAndNeverAssumed() async throws {
+        let a = try await phone("Ann"), b = try await phone("Ben")
+        try await connect(a, b)
+        let ann = a.account.acct!, ben = b.account.acct!
+        try await a.startShare([ben])
+        try await wait("sharing") { a.isPublisher }
+        a.report(fix(42.3314, -83.0458))
+        try await wait("asked") { b.askBack == [ann] }
+        XCTAssertFalse(b.isSharing, "being shared with never starts a share")
+
+        try await b.shareBack(ann)
+        try await wait("both ways") { b.isPublisher && b.grants[ann] != nil }
+        XCTAssertEqual(b.askBack, [])
+        try await b.stopShare()
+        try await wait("paused") { !b.isSharing }
+        XCTAssertEqual(b.askBack, [], "pausing is an answer too")
+    }
+
     func testDeclinedRequestIsNotAskedAgain() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea")
         let (a, b) = (al.account.acct!, bea.account.acct!)

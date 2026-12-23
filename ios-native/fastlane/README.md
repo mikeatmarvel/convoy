@@ -31,6 +31,14 @@ Run the tests against local Firebase emulators. Options: device:"iPhone 17"
 
 Signed App Store build, not uploaded. Options: build_number:12 version:1.0.1
 
+### ios version
+
+```sh
+[bundle exec] fastlane ios version
+```
+
+Set the version for the next release, in project.yml and the Xcode project. Options: number:1.0.2
+
 ### ios beta
 
 ```sh
@@ -70,6 +78,22 @@ Send the App Store text, categories, age rating and screenshots. Never submits f
 ```
 
 Set the price to free and make the app available in every country. Countries already set are left alone
+
+### ios privacy
+
+```sh
+[bundle exec] fastlane ios privacy
+```
+
+Send the App Privacy answers in fastlane/app_privacy.json and publish them. Asks for your Apple ID and a code
+
+### ios submit
+
+```sh
+[bundle exec] fastlane ios submit
+```
+
+Submit a build for App Store review, released as soon as Apple approves it. Options: build_number:8 (default: the newest)
 
 ----
 
