@@ -1,7 +1,8 @@
 import FirebaseAuth
 import Foundation
 
-/// Reads who is sharing with this phone straight from the server, for Siri.
+/// Reads who is sharing with this phone, or asking to, straight from the server: for Siri and for
+/// answers from a notification.
 ///
 /// Siri can run Convoy in the background after hours asleep, when the open database connection may
 /// be dead without knowing it and still hold someone who has since paused. A plain request can't:
@@ -20,6 +21,18 @@ struct SharedReader {
         let now: Int64
     }
 
+    /// Where someone's request stands.
+    struct Request {
+        /// This phone's account.
+        let me: String
+        /// They added this phone, and it added them.
+        let asked: Bool, added: Bool
+        /// They offer to share with it.
+        let offered: Bool
+        /// This phone is sharing with someone now, so a new person is let in at once.
+        let sharing: Bool
+    }
+
     enum Failure: Error { case noName, unreachable }
 
     let backend: Backend
@@ -30,6 +43,23 @@ struct SharedReader {
         let (value, now) = try await get("feeds/\(acct)")
         let all = (value as? [String: Any] ?? [:]).compactMap { SharedPosition(owner: $0.key, $0.value) }
         return Answer(shared: all.filter { $0.expiresAt > now }.sorted { $0.owner < $1.owner }, now: now)
+    }
+
+    func request(from acct: String) async throws -> Request {
+        let me = try await account()
+        async let follower = get("followers/\(me)/\(acct)")
+        async let follow = get("follows/\(me)/\(acct)")
+        async let offer = get("incoming/\(me)/\(acct)")
+        async let session = get("sessions/\(me)")
+        async let grants = get("grants/\(me)")
+        let (invite, now) = try await offer
+        func open(_ v: Any?) -> Bool { ((v as? [String: Any])?.int64("expiresAt") ?? 0) > now }
+        let seeing = (try await grants.0 as? [String: Any] ?? [:]).values.filter {
+            ["active", "invited"].contains(($0 as? [String: Any])?["state"] as? String) && open($0)
+        }
+        return Request(me: me, asked: try await follower.0 != nil, added: try await follow.0 != nil,
+                       offered: (invite as? [String: Any])?["state"] as? String == "invited" && open(invite),
+                       sharing: try await session.0 != nil && !seeing.isEmpty)
     }
 
     /// People someone might ask about: those sharing with this phone and those it added.

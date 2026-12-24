@@ -37,14 +37,15 @@ const GONE = new Set(["messaging/registration-token-not-registered", "messaging/
 /**
  * Sends a notification to iPhones and cars. An iPhone's address is a Firebase installation ID, which
  * Firebase takes in `tokens` too (its own `fids` field needs firebase-admin 14); a car's is an FCM token.
- * The tag lets the car app take its notification away once the request is answered.
+ * The category puts the iPhone app's buttons on it (RequestAlerts.swift). The tag lets the car app take
+ * its notification away once the request is answered.
  * @returns {Promise<string[]>} the addresses that no longer exist
  */
 async function push(addresses, { title, body, data }) {
   if (process.env.FUNCTIONS_EMULATOR === "true") { console.log(`not sent from the emulator: ${title}`); return []; }
   const res = await admin.messaging().sendEachForMulticast({
     tokens: addresses, notification: { title, body }, data,
-    apns: { payload: { aps: { sound: "default", threadId: "requests" } } },
+    apns: { payload: { aps: { sound: "default", threadId: "requests", category: data.type } } },
     android: { priority: "high", notification: { tag: `${data.type}-${data.acct}` } },
   });
   const codes = res.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
