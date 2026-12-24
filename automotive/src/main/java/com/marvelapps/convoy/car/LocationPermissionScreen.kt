@@ -12,7 +12,7 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
-import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.LongMessageTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
@@ -72,13 +72,15 @@ class LocationPermissionScreen(carContext: CarContext) : Screen(carContext) {
             .build()
         val later = Action.Builder()
             .setTitle(carContext.getString(R.string.perm_not_now))
-            .setOnClickListener { screenManager.pop() }
+            // LongMessageTemplate takes parked-only buttons only; Back still leaves while driving.
+            .setOnClickListener(ParkedOnlyOnClickListener.create { screenManager.pop() })
             .build()
 
-        return MessageTemplate.Builder(carContext.getString(message))
+        // A long message: the car shows all of it (scrolling if needed) instead of cutting it off
+        // after two lines like MessageTemplate does. Play needs the whole disclosure readable.
+        return LongMessageTemplate.Builder(carContext.getString(message))
             .setTitle(carContext.getString(title))
             .setHeaderAction(Action.BACK)
-            // No icon: the disclosure needs the room, and a cut-off one doesn't count for Play.
             .addAction(primary)
             .addAction(later)
             .build()

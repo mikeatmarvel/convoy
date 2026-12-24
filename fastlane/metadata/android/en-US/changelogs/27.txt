@@ -1,0 +1,6 @@
+Before Convoy asks for your location, it now explains clearly what it collects, why, and who sees it.
+
+Also new lately:
+• Changing the map in Settings no longer closes Convoy.
+• Sharing is simply on or off, and stays on until you stop it.
+• Pick who can see you, and stop anyone in one tap.
