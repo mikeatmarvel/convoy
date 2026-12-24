@@ -31,7 +31,7 @@ struct SettingsView: View {
                     LabeledContent("Notifications", value: alerts.on ? "On" : "Off")
                     if alerts.canAsk { Button("Turn on notifications") { askingAlerts = true } }
                     else if !alerts.on { Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
-                } footer: { Text("Only for when someone wants to connect with you.") }
+                } footer: { Text("Only for when someone wants to connect, or shares with you.") }
                 Section { Link("Privacy", destination: URL(string: "https://marvelapps.com/convoy/privacy/")!) }
                 Section { NavigationLink("Delete \(name)") { DeleteView() } }
             }

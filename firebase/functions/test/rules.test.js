@@ -131,3 +131,11 @@ test("each car device writes only its own health report; nobody reads it but the
   assert.equal(canRead("uA", "/diag/A/uA"), false);
   assert.equal(canRead("uB", "/diag/A"), false);
 });
+
+test("a phone writes only its own wake address, and nobody reads it", () => {
+  assert.equal(canWrite("uA", "/wakeTokens/uA/abc", true), true);
+  assert.equal(canWrite("uB", "/wakeTokens/uA/abc", true), false);
+  assert.equal(canRead("uA", "/wakeTokens/uA/abc"), false);
+  assert.equal(canRead("uA", "/wakes/A"), false);
+  assert.equal(canWrite("uA", "/wakes/A", 1), false);
+});

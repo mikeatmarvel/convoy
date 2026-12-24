@@ -8,7 +8,7 @@ struct AlertsAsk: View {
 
     var body: some View {
         Page(title: "Know when someone wants to connect",
-             text: "Convoy can send a notification when someone adds you, so they aren't left waiting. It's the only one we send.") {
+             text: "Convoy can send a notification when someone adds you, or shares with you and you don't share back. Nothing else.") {
         } action: {
             Button("Continue") { busy = true; Task { await alerts.ask(); done() } }
                 .buttonStyle(PrimaryButton()).disabled(busy).accessibilityIdentifier("allow-alerts")

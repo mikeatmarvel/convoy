@@ -4,12 +4,16 @@ import Observation
 import UIKit
 import UserNotifications
 
-/// The one notification Convoy sends: someone wants to connect with you.
+/// The two notifications Convoy sends: someone wants to connect with you, or is sharing with you and
+/// you don't share back.
 ///
-/// This phone registers for it only after iOS says it's allowed, and only with the real server
+/// This phone gives its address for it only after iOS says it's allowed, and only with the real server
 /// (Firebase Messaging can't reach a local one). The address it gets goes to `fcmTokens/{uid}`, which
-/// only the server reads. Tapping the notification opens People, where the request waits. Its Approve
-/// and No thanks buttons answer without opening Convoy, once the iPhone is unlocked.
+/// only the server reads. Tapping one opens People, where the request waits, or asks about sharing back.
+/// A request's Approve and No thanks buttons answer without opening Convoy, once the iPhone is unlocked.
+///
+/// The same address also goes to `wakeTokens/{uid}`, allowed or not: a silent push there shows nothing.
+/// It wakes Convoy to send where this phone is, while it's sharing (LocationService.answer).
 @MainActor
 @Observable
 final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, MessagingDelegate {
@@ -17,6 +21,8 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
     private(set) var status: UNAuthorizationStatus?
     /// A notification was tapped: show the requests. The map clears it once People is open.
     var openRequests = false
+    /// Tapped "Michael is sharing with you": who it was. The map clears it once it has asked.
+    var openShareBack: String?
 
     var canAsk: Bool { status == .notDetermined }
     var on: Bool { Self.allows(status) }
@@ -40,8 +46,9 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// Reads the setting again; it can change in iPhone Settings at any time.
     func refresh() async {
         status = await center.notificationSettings().authorizationStatus
-        if on { UIApplication.shared.registerForRemoteNotifications() }
-        else if status == .denied { store.alertAddress = nil }
+        if usesRealServer { UIApplication.shared.registerForRemoteNotifications() } // silent ones need no permission
+        if on, let address = store.wakeAddress { store.alertAddress = address }
+        if status == .denied { store.alertAddress = nil }
     }
 
     /// iOS's own question. Only after Convoy has said what it sends.
@@ -57,7 +64,6 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
     func registered(_ token: Data) {
         guard usesRealServer else { return }
         Messaging.messaging().apnsToken = token
-        guard on else { return }
         Messaging.messaging().register { error in
             if let error { log("Notifications not registered: \(error.localizedDescription)") }
         }
@@ -67,6 +73,10 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
         status == .authorized || status == .provisional || status == .ephemeral
     }
 
+    nonisolated static func shareBack(_ info: [AnyHashable: Any]) -> String? {
+        info["type"] as? String == "shareback" ? (info["acct"] as? String)?.nonEmpty : nil
+    }
+    nonisolated static func isLocate(_ info: [AnyHashable: Any]) -> Bool { info["type"] as? String == "locate" }
     nonisolated static func isRequest(_ info: [AnyHashable: Any]) -> Bool { info["type"] as? String == "request" }
 
     // MARK: Buttons
@@ -109,7 +119,11 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
     // MARK: Callbacks
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistration installationId: String?) {
-        Task { @MainActor in if self.on, let installationId { self.store.alertAddress = installationId } }
+        Task { @MainActor in
+            guard let installationId else { return }
+            self.store.wakeAddress = installationId
+            if self.on { self.store.alertAddress = installationId }
+        }
     }
 
     /// With Convoy on the iPhone's screen the map already says it. CarPlay alone doesn't count: the
@@ -124,11 +138,14 @@ final class RequestAlerts: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
-        let content = response.notification.request.content, title = content.title
-        let opens = response.actionIdentifier == UNNotificationDefaultActionIdentifier && Self.isRequest(content.userInfo)
-        let answer = Self.answer(response.actionIdentifier, content.userInfo)
+        let content = response.notification.request.content, title = content.title, info = content.userInfo
+        let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        let opens = tapped && Self.isRequest(info)
+        let back = tapped ? Self.shareBack(info) : nil
+        let answer = Self.answer(response.actionIdentifier, info)
         Task { @MainActor in
             if opens { self.openRequests = true }
+            if let back { self.openShareBack = back }
             if let answer { await self.answer(answer.acct, yes: answer.yes, title: title) }
             done()
         }

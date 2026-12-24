@@ -12,7 +12,7 @@ let core;
 function getCore() {
   if (!core) {
     const db = admin.database();
-    core = makeCore({ db, newId: () => db.ref().push().key, forgetPhone, push });
+    core = makeCore({ db, newId: () => db.ref().push().key, forgetPhone, push, wake });
   }
   return core;
 }
@@ -52,6 +52,26 @@ async function push(addresses, { title, body, data }) {
   // Anything else, such as "messaging/third-party-auth-error" (Apple's push key), needs a look.
   const odd = codes.filter((c) => c && !GONE.has(c));
   if (odd.length) console.error(`notification not sent: ${odd.join(", ")}`);
+  return addresses.filter((_, i) => GONE.has(codes[i]));
+}
+
+/**
+ * Wakes Convoy on an iPhone without showing anything: iOS runs it for a few seconds and it sends where
+ * it is (LocationService.answer). iOS decides if and when; a late one is no use, so it lapses.
+ * @returns {Promise<string[]>} the addresses that no longer exist
+ */
+async function wake(addresses, data) {
+  if (process.env.FUNCTIONS_EMULATOR === "true") { console.log("no silent push from the emulator"); return []; }
+  const res = await admin.messaging().sendEachForMulticast({
+    tokens: addresses, data,
+    apns: {
+      headers: { "apns-push-type": "background", "apns-priority": "5", "apns-expiration": String(Math.floor(Date.now() / 1000) + 120) },
+      payload: { aps: { contentAvailable: true } },
+    },
+  });
+  const codes = res.responses.map((r) => (r.success ? null : (r.error && r.error.code) || "unknown"));
+  const odd = codes.filter((c) => c && !GONE.has(c));
+  if (odd.length) console.error(`silent push not sent: ${odd.join(", ")}`);
   return addresses.filter((_, i) => GONE.has(codes[i]));
 }
 
@@ -101,6 +121,7 @@ exports.searchHandle = callable(async (c, uid, d) => ({ results: await c.searchH
 exports.follow = callable((c, uid, d) => c.follow(uid, d.acct));
 exports.unfollow = callable((c, uid, d) => c.unfollow(uid, d.acct));
 exports.startShare = callable((c, uid, d) => c.startShare(uid, d));
+exports.refreshPeople = callable((c, uid) => c.refreshPeople(uid));
 exports.stopShare = callable((c, uid, d) => c.stopShare(uid, d));
 exports.extendShare = callable((c, uid, d) => c.extendShare(uid, d));
 exports.acceptInvite = callable((c, uid, d) => c.acceptInvite(uid, d));

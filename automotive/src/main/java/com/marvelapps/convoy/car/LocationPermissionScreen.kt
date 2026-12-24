@@ -12,10 +12,12 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.marvelapps.convoy.R
@@ -78,7 +80,7 @@ class LocationPermissionScreen(carContext: CarContext) : Screen(carContext) {
         return MessageTemplate.Builder(carContext.getString(message))
             .setTitle(carContext.getString(title))
             .setHeaderAction(Action.BACK)
-            // No icon: the disclosure needs the room, and a cut-off one doesn't count for Play.
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car)).setTint(brand).build())
             .addAction(primary)
             .addAction(later)
             .build()

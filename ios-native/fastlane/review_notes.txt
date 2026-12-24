@@ -7,7 +7,7 @@ To try it you need two iPhones, or an iPhone and a simulator:
 
 Background location: sharing continues while the iPhone is locked or Convoy is closed, so the people someone picked still see them on a drive. It runs only while the person is sharing, and stops when they pause.
 
-Notifications: there is one, sent when someone wants to connect. To see it, turn on notifications in Settings on the second iPhone and lock it before step 2 on the first. Touch and hold it for Approve and No thanks, which work once the iPhone is unlocked.
+Notifications: there are two, sent when someone wants to connect, and when someone shares with you and you don't share back. To see the first, turn on notifications in Settings on the second iPhone and lock it before step 2 on the first. Touch and hold it for Approve and No thanks, which work once the iPhone is unlocked.
 
 Siri: with the iPhone unlocked, say "Who's sharing with me in Convoy?" It answers only about people who are sharing at that moment.
 

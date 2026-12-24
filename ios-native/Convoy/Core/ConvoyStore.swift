@@ -150,6 +150,7 @@ final class ConvoyStore {
         }
         try await setFollowing(acct, true)
         remember(acct, true)
+        if answeredBack.remove(acct) != nil { saveAnsweredBack() } // starting over: fine to ask again
         if isSharing { say(try await startShare([acct])) }
         else { say(asked || shared.contains { $0.owner == acct } ? "\(name(acct)) is one of your people now" : "Waiting for \(name(acct)) to say yes") }
     }
@@ -180,7 +181,7 @@ final class ConvoyStore {
             do { _ = try await call("acceptInvite", ["owner": acct]) } catch { if !r.asked { throw error } }
         }
         _ = try await call("follow", ["acct": acct])
-        remember(acct, true, for: r.me)
+        remember(approved: acct, for: r.me)
         if r.sharing {
             let results = try await call("startShare", ["recipients": [acct], "scope": Self.openScope])["results"] as? [String: String] ?? [:]
             let answer = ShareAnswer(action: .start, results: results)
@@ -206,17 +207,47 @@ final class ConvoyStore {
     var audience: [String] { chosen.intersection(following.union(shared.map(\.owner))).subtracting(blocked).sorted() }
 
     func remember(_ acct: String, _ on: Bool) {
-        if on { chosen.insert(acct) } else { chosen.remove(acct) }
+        if on { chosen.insert(acct) } else { chosen.remove(acct); answerBack([acct]) }
         if let me = account.acct { defaults.set(Array(chosen), forKey: "chosen.\(me)") }
     }
 
-    /// The same before this phone's account has loaded, which reads the saved list when it does.
-    private func remember(_ acct: String, _ on: Bool, for me: String) {
-        if account.acct == me { return remember(acct, on) }
-        var saved = Set(defaults.stringArray(forKey: "chosen.\(me)") ?? [])
-        if on { saved.insert(acct) } else { saved.remove(acct) }
-        defaults.set(Array(saved), forKey: "chosen.\(me)")
+    /// What `connect` remembers, also before this phone's account has loaded: that reads the saved lists.
+    private func remember(approved acct: String, for me: String) {
+        if account.acct == me {
+            remember(acct, true)
+            if answeredBack.remove(acct) != nil { saveAnsweredBack() }
+            return
+        }
+        defaults.set(Array(Set(defaults.stringArray(forKey: "chosen.\(me)") ?? []).union([acct])), forKey: "chosen.\(me)")
+        defaults.set((defaults.stringArray(forKey: "answeredBack.\(me)") ?? []).filter { $0 != acct }, forKey: "answeredBack.\(me)")
     }
+
+    // MARK: Sharing back
+
+    /// People this phone has shared with, switched off, or said "Not now" to: not asked about again.
+    private var answeredBack: Set<String> = []
+
+    /// They share with this phone, and it has never shared with them. Asked once each, never assumed.
+    var askBack: [String] {
+        shared.map(\.owner).filter { !answeredBack.contains($0) && !seesNow($0) && !requests.contains($0) }.sorted { name($0) < name($1) }
+    }
+
+    func answerBack(_ accts: some Collection<String>) {
+        guard !Set(accts).isSubset(of: answeredBack) else { return }
+        answeredBack.formUnion(accts)
+        saveAnsweredBack()
+    }
+
+    private func saveAnsweredBack() { if let me = account.acct { defaults.set(Array(answeredBack), forKey: "answeredBack.\(me)") } }
+
+    /// Starts sharing with this one person, and with nobody else who isn't already seeing this phone.
+    func shareBack(_ acct: String) async throws {
+        let answer = try await startShare([acct])
+        if answer.succeeded { remember(acct, true); answerBack([acct]) }
+        say(answer)
+    }
+
+    private func seesNow(_ acct: String) -> Bool { grants[acct] != nil || invited[acct] != nil }
 
     /// The switch beside someone: who sees this phone while sharing, who will when it isn't.
     func seesMe(_ acct: String) -> Bool { isSharing ? grants[acct] != nil || invited[acct] != nil : chosen.contains(acct) }
@@ -235,10 +266,24 @@ final class ConvoyStore {
         }
     }
 
+    /// Where the server can ask this phone for a fresh position while it's sharing. Shows nothing, so it
+    /// doesn't need notifications to be allowed.
+    var wakeAddress: String? {
+        get { defaults.string(forKey: "wakeAddress") }
+        set {
+            let old = wakeAddress
+            if let old, old != newValue { saveAddress("wakeTokens", old, nil) }
+            defaults.set(newValue, forKey: "wakeAddress")
+            if let newValue { saveAddress("wakeTokens", newValue, true) }
+        }
+    }
+
+    private func saveAlertAddress(_ address: String, _ value: Bool?) { saveAddress("fcmTokens", address, value) }
+
     /// Only for a phone with a name: deleting the name deletes the address, and the next name saves it again.
-    private func saveAlertAddress(_ address: String, _ value: Bool?) {
+    private func saveAddress(_ list: String, _ address: String, _ value: Bool?) {
         guard let uid, account.acct != nil else { return }
-        backend.db.reference(withPath: "fcmTokens/\(uid)/\(address)").setValue(value) { error, _ in
+        backend.db.reference(withPath: "\(list)/\(uid)/\(address)").setValue(value) { error, _ in
             if let error { log("Notification address not saved: \(error.localizedDescription)") }
         }
     }
@@ -255,6 +300,9 @@ final class ConvoyStore {
     private var activeDriver: String?
     private var driversValue: [String: Any] = [:]
     private var lastSent: CLLocation?
+    /// When the server last accepted a position from this phone.
+    private(set) var acceptedAt: Date?
+    private var askedPeopleAt: Date?
     private var networkUp = true
     private var databaseUp = false
     private var graceOver = false
@@ -330,7 +378,9 @@ final class ConvoyStore {
         guard let acct else { account = .none; return }
         account = .ready(acct: acct)
         if let alertAddress { saveAlertAddress(alertAddress, true) }
+        if let wakeAddress { saveAddress("wakeTokens", wakeAddress, true) }
         chosen = Set(defaults.stringArray(forKey: "chosen.\(acct)") ?? [])
+        answeredBack = Set(defaults.stringArray(forKey: "answeredBack.\(acct)") ?? [])
         // Builds up to 5 kept who was switched off in a list of its own.
         if let off = defaults.stringArray(forKey: "excluded.\(acct)") {
             chosen.subtract(off)
@@ -361,6 +411,7 @@ final class ConvoyStore {
                 self.tick()
                 self.grantsRaw = Self.grants(v, state: "active")
                 self.invitedRaw = Self.grants(v, state: "invited")
+                self.answerBack(self.grantsRaw.keys)
                 self.watchProfiles()
             },
             listen("incoming/\(acct)") { [weak self] v in
@@ -480,6 +531,29 @@ final class ConvoyStore {
         }
     }
 
+    /// Convoy came on screen: the server asks the phones of everyone sharing with you for where they
+    /// are now. Their answers arrive like any other position. Nobody has to touch those phones.
+    func findPeople() {
+        guard askedPeopleAt.map({ -$0.timeIntervalSinceNow > 30 }) ?? true else { return }
+        askedPeopleAt = Date()
+        Task { [weak self] in
+            // Right after a launch this phone's own account isn't known yet.
+            for _ in 0..<20 where self?.account == .loading { try? await Task.sleep(for: .milliseconds(500)) }
+            guard let self, self.account.acct != nil else { self?.askedPeopleAt = nil; return }
+            do { _ = try await self.backend.call("refreshPeople") } catch {
+                log("People not asked: \(error.localizedDescription)")
+                self.askedPeopleAt = nil // offline, say: try again next time it comes on screen
+            }
+        }
+    }
+
+    /// Woken by iOS after a while asleep: the old connection may be dead without knowing it.
+    func reconnect() {
+        backend.db.goOffline()
+        backend.db.goOnline()
+        tick()
+    }
+
     // MARK: Identity
 
     func checkHandle(_ handle: String) async throws -> HandleCheck {
@@ -502,7 +576,7 @@ final class ConvoyStore {
     func deleteAccount() async throws {
         let acct = account.acct
         _ = try await backend.call("deleteAccount")
-        if let acct { defaults.removeObject(forKey: "chosen.\(acct)") }
+        if let acct { defaults.removeObject(forKey: "chosen.\(acct)"); defaults.removeObject(forKey: "answeredBack.\(acct)") }
     }
 
     func setName(first: String, last: String) async throws {
@@ -646,8 +720,9 @@ final class ConvoyStore {
         backend.db.reference(withPath: "publish/\(acct)").setValue([
             "lat": fix.coordinate.latitude, "lng": fix.coordinate.longitude,
             "acc": max(0, fix.horizontalAccuracy), "ts": ts, "sessionId": session.id,
-        ]) { error, _ in
-            if let error { log("Position not accepted: \(error.localizedDescription)") }
+        ]) { [weak self] error, _ in
+            if let error { log("Position not accepted: \(error.localizedDescription)"); return }
+            MainActor.assumeIsolated { self?.acceptedAt = Date() }
         }
     }
 }

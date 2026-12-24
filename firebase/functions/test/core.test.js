@@ -923,3 +923,102 @@ test("search can leave out your other phone names on the same number, but not yo
   await core.createAccount("lone", { handle: "nophone", kind: "iphone" });
   assert.deepEqual(await core.myOtherNames("lone"), { accts: [] }, "no number, nothing to leave out");
 });
+
+// ---- Opening Convoy asks people's phones for a fresh position -----------------------------------
+
+async function withWake(wakeImpl) {
+  const db = await makeTestDb();
+  const clock = { t: Date.UTC(2026, 11, 23, 12, 0, 0) };
+  const woken = [];
+  let n = 0;
+  const core = makeCore({
+    db, now: () => clock.t, newId: () => `id${String(++n).padStart(4, "0")}`,
+    wake: wakeImpl || (async (addresses, data) => { woken.push({ addresses, data }); return []; }),
+  });
+  const A = await car(core, "uA", "viewer", "Michael", "iphone", { db });
+  const B = await car(core, "uB", "bobsride", "Bob", "iphone", { db });
+  await db.ref("wakeTokens/uB/phoneB").set(true);
+  await core.follow("uA", B);
+  await core.follow("uB", A);
+  return { db, clock, core, woken, A, B };
+}
+
+test("opening Convoy wakes the phone of someone sharing whose position is old, and nobody else", async () => {
+  const { db, clock, core, woken, A, B } = await withWake();
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "connected, but Bob isn't sharing: never asked");
+  await core.startShare("uA", { recipients: [B], scope: "open" });
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "sharing with Bob doesn't let me ask for his position");
+
+  const { sessionId } = await core.startShare("uB", { recipients: [A], scope: "open" });
+  await core.onPublish(B, { lat: 1, lng: 2, acc: 5, ts: clock.t, sessionId });
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "already current");
+
+  clock.t += 20 * 60000;
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 1 });
+  assert.deepEqual(woken, [{ addresses: ["phoneB"], data: { type: "locate" } }]);
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "not again within minutes, however often I look");
+  clock.t += 6 * 60000;
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 1 });
+
+  clock.t += 6 * 60000;
+  await core.stopShare("uB", {});
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "stopped sharing: never asked");
+  assert.equal(woken.length, 2);
+  await core.deleteAccount("uB");
+  assert.equal(await db.dump("wakeTokens/uB"), null);
+  assert.equal(await db.dump(`wakes/${B}`), null);
+});
+
+test("a blocked person's phone is never woken, and an address that's gone is forgotten", async () => {
+  const { db, clock, core, A, B } = await withWake(async (a) => a);
+  await core.startShare("uB", { recipients: [A], scope: "open" });
+  clock.t += 20 * 60000;
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 }, "nobody there");
+  assert.equal(await db.dump("wakeTokens/uB"), null);
+  await db.ref("wakeTokens/uB/phoneB2").set(true);
+  await core.block("uB", A);
+  clock.t += 20 * 60000;
+  assert.deepEqual(await core.refreshPeople("uA"), { asked: 0 });
+  assert.ok(await db.dump("wakeTokens/uB/phoneB2"));
+});
+
+// ---- "Is sharing with you": asking someone to share back ----------------------------------------
+
+test("sharing with someone who doesn't share back tells their iPhone once; their own share stays their choice", async () => {
+  const { core, db, sent, A, B, clock } = await withPush();
+  await core.follow("uA", B);
+  await core.follow("uB", A);
+  sent.length = 0;
+  await core.startShare("uA", { recipients: [B], scope: "open" });
+  assert.deepEqual(sent, [{
+    addresses: ["phoneB"], title: "Michael is sharing with you",
+    body: "Open Convoy to share back, so Michael sees you too.", data: { type: "shareback", acct: A },
+  }]);
+  assert.equal(await db.dump(`grants/${B}`), null, "nothing starts by itself");
+
+  await core.stopShare("uA", {});
+  await core.startShare("uA", { recipients: [B], scope: "open" });
+  assert.equal(sent.length, 1, "pausing and sharing again isn't news");
+
+  await core.startShare("uB", { recipients: [A], scope: "open" });
+  assert.equal(sent.length, 1, "Michael already shares with Bob: nothing to ask");
+
+  clock.t += LIMITS.requestAlertMs;
+  await core.sweep();
+  assert.equal(await db.dump("shareAlerts"), null);
+  await core.stopShare("uB", {});
+  await core.startShare("uB", { recipients: [A], scope: "open" });
+  await core.deleteAccount("uA");
+  assert.ok(!JSON.stringify(await db.dump("")).includes(A));
+});
+
+test("a car isn't asked to share back", async () => {
+  const { core, db, sent, A } = await withPush();
+  const C = await car(core, "uC", "familyvan", null, "aaos", { db });
+  await db.ref("fcmTokens/uC/carC").set(true);
+  await core.follow("uA", C);
+  await core.follow("uC", A);
+  sent.length = 0;
+  await core.startShare("uA", { recipients: [C], scope: "open" });
+  assert.equal(sent.length, 0);
+});

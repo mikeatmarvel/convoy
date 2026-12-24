@@ -24,6 +24,9 @@
  *   publish/{acct}                { lat, lng, acc, ts, sessionId }        written by the publisher device
  *   feeds/{viewer}/{owner}        { lat, lng, acc, ts, source, driverFirst, expiresAt }   server only
  *   fcmTokens/{uid}/{address}     true                    where to send this phone's notifications; the phone writes its own
+ *   shareAlerts/{acct}/{from}     ts                      server only: when acct was last told that from is sharing with them
+ *   wakeTokens/{uid}/{address}    true                    where to reach a sharing iPhone with a silent "send where you are now"
+ *   wakes/{acct}                  ts                      server only: when acct's phone was last asked
  *   requestAlerts/{acct}/{from}   ts                      server only: when acct was last told that from wants to connect
  */
 
@@ -44,6 +47,8 @@ const LIMITS = {
   maxRecipients: 50,
   searchResults: 10,
   inviteMs: DAY,             // an unanswered share invite lapses after this
+  staleMs: 90 * 1000,        // a position older than this is worth asking for again
+  wakeEveryMs: 5 * MINUTE,   // ask one phone at most this often, however many people look: iOS drops the rest
   requestAlertMs: 30 * DAY,  // at most one notification about the same person wanting to connect in this long
 };
 
@@ -54,6 +59,7 @@ const RATE = {
   invite: [20, DAY],         // invites to people who aren't connections, per account
   report: [10, DAY],
   follow: [60, HOUR],
+  refresh: [120, HOUR],      // opening Convoy, which asks people's phones for a fresh position
   secure: [20, HOUR],        // new secure codes, per device
 };
 
@@ -102,8 +108,10 @@ function cleanVehicle(v, now) {
  *   last one secured by this number, to delete the number's own sign-in
  * @param {(addresses: string[], message: {title: string, body: string, data: Object<string, string>}) => Promise<string[]>} [push]
  *   sends a notification to phones, and answers with the addresses that no longer exist
+ * @param {(addresses: string[], data: Object<string, string>) => Promise<string[]>} [wake]
+ *   reaches phones without showing anything, and answers with the addresses that no longer exist
  */
-function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, push }) {
+function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, push, wake }) {
   const makeCode = randomCode || (() => {
     const crypto = require("node:crypto");
     let c = "";
@@ -411,7 +419,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
       [`secureCodes/${code}`]: null,
     };
     for (const d of others) {
-      updates[`devices/${d}`] = null; updates[`accountDevices/${acct}/${d}`] = null; updates[`fcmTokens/${d}`] = null;
+      updates[`devices/${d}`] = null; updates[`accountDevices/${acct}/${d}`] = null; updates[`fcmTokens/${d}`] = null; updates[`wakeTokens/${d}`] = null;
     }
     await db.ref().update(updates);
     return { acct, handle: n.handle };
@@ -536,9 +544,9 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
     const account = await val(`accounts/${acct}`);
     if (!account) return false;
     const t = now();
-    const [profile, devices, following, followers, grants, incoming, alerts] = await Promise.all([
+    const [profile, devices, following, followers, grants, incoming, alerts, shareAlerts] = await Promise.all([
       val(`profiles/${acct}`), val(`accountDevices/${acct}`), val(`follows/${acct}`), val(`followers/${acct}`),
-      val(`grants/${acct}`), val(`incoming/${acct}`), val("requestAlerts"),
+      val(`grants/${acct}`), val(`incoming/${acct}`), val("requestAlerts"), val("shareAlerts"),
     ]);
     if (await val(`sessions/${acct}`)) await endSession(acct, "released");
     const updates = {
@@ -546,15 +554,16 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
       [`accountDevices/${acct}`]: null, [`follows/${acct}`]: null, [`followers/${acct}`]: null, [`blocks/${acct}`]: null,
       [`grants/${acct}`]: null, [`incoming/${acct}`]: null, [`feeds/${acct}`]: null, [`publish/${acct}`]: null,
       [`endedSessions/${acct}`]: null, [`shareRequests/${acct}`]: null, [`shareResults/${acct}`]: null,
-      [`diag/${acct}`]: null, [`rateLimits/${acct}`]: null, [`requestAlerts/${acct}`]: null,
+      [`diag/${acct}`]: null, [`rateLimits/${acct}`]: null, [`requestAlerts/${acct}`]: null, [`shareAlerts/${acct}`]: null, [`wakes/${acct}`]: null,
       // No record of a person who asked to be deleted.
       [`releasedAccounts/${acct}`]: reason === "deleted" ? null : { handle: account.handle, reason, at: t },
     };
     if (account.phone) updates[`phones/${phoneKeyOf(account.phone)}/${acct}`] = null;
     if (account.handle && (await val(`handles/${handleKey(account.handle)}`)) === acct) updates[`handles/${handleKey(account.handle)}`] = null;
     if (account.secureCode) updates[`secureCodes/${account.secureCode}`] = null;
-    for (const uid of Object.keys(devices || {})) { updates[`devices/${uid}`] = null; updates[`fcmTokens/${uid}`] = null; }
+    for (const uid of Object.keys(devices || {})) { updates[`devices/${uid}`] = null; updates[`fcmTokens/${uid}`] = null; updates[`wakeTokens/${uid}`] = null; }
     for (const [to, byFrom] of Object.entries(alerts || {})) if (to !== acct && byFrom[acct]) updates[`requestAlerts/${to}/${acct}`] = null;
+    for (const [to, byFrom] of Object.entries(shareAlerts || {})) if (to !== acct && byFrom[acct]) updates[`shareAlerts/${to}/${acct}`] = null;
     for (const target of Object.keys(following || {})) updates[`followers/${target}/${acct}`] = null;
     for (const src of Object.keys(followers || {})) updates[`follows/${src}/${acct}`] = null;
     for (const viewer of Object.keys(grants || {})) { updates[`incoming/${viewer}/${acct}`] = null; updates[`feeds/${viewer}/${acct}`] = null; }
@@ -640,27 +649,46 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
    * often they ask or share, so it can't be used to pester. Never fails the request itself.
    */
   async function alertRequest(from, to) {
+    await tell(from, to, "requestAlerts", (prof, at) => ({
+      title: `${prof.driverFirst || at} wants to connect`,
+      body: prof.driverFirst ? `Approve ${at} or say no thanks.` : "Approve or say no thanks.",
+      data: { type: "request", acct: from }, // not "from": Firebase keeps that name for itself
+    }));
+  }
+
+  /**
+   * Tells someone's iPhone that `from` is sharing with them, when they don't share back: seeing each
+   * other takes a yes from both, and theirs is one tap. The same person at most once a month.
+   */
+  async function alertShareBack(from, to) {
+    const back = await val(`grants/${to}/${from}`).catch(() => null);
+    if (back && (back.state === "active" || back.state === "invited")) return;
+    await tell(from, to, "shareAlerts", (prof, at) => ({
+      title: `${prof.driverFirst || at} is sharing with you`,
+      body: `Open Convoy to share back, so ${prof.driverFirst || at} sees you too.`,
+      data: { type: "shareback", acct: from },
+    }), true);
+  }
+
+  /** One notification about `from` to the phones (and cars) of `to`, unless `log` says it's too soon. */
+  async function tell(from, to, log, message, iphonesOnly = false) {
     if (!push) return;
     try {
-      const uids = Object.keys((await val(`accountDevices/${to}`)) || {});
+      const devices = (await val(`accountDevices/${to}`)) || {};
+      const uids = Object.keys(devices).filter((u) => !iphonesOnly || devices[u].kind === "iphone");
       const byUid = await Promise.all(uids.map(async (u) => [u, Object.keys((await val(`fcmTokens/${u}`)) || {})]));
       const addresses = byUid.flatMap(([, a]) => a);
       if (!addresses.length) return;
       const prof = await val(`profiles/${from}`);
       if (!prof) return;
       const t = now();
-      const first = await db.ref(`requestAlerts/${to}/${from}`).transaction((cur) => (cur && t - cur < LIMITS.requestAlertMs ? undefined : t));
+      const first = await db.ref(`${log}/${to}/${from}`).transaction((cur) => (cur && t - cur < LIMITS.requestAlertMs ? undefined : t));
       if (!first.committed) return;
-      const at = `@${prof.handle}`;
-      const gone = await push(addresses, {
-        title: `${prof.driverFirst || at} wants to connect`,
-        body: prof.driverFirst ? `Approve ${at} or say no thanks.` : "Approve or say no thanks.",
-        data: { type: "request", acct: from }, // not "from": Firebase keeps that name for itself
-      });
+      const gone = await push(addresses, message(prof, `@${prof.handle}`));
       const updates = {};
       for (const [u, list] of byUid) for (const a of list) if ((gone || []).includes(a)) updates[`fcmTokens/${u}/${a}`] = null;
       if (Object.keys(updates).length) await db.ref().update(updates);
-    } catch (e) { console.error("request alert not sent", e); }
+    } catch (e) { console.error("notification not sent", e); }
   }
 
   async function unfollow(uid, target) {
@@ -818,8 +846,42 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
       for (const [r, grant] of granted) updates[`feeds/${r}/${me}`] = feedEntry(pub, session, grant, prof && prof.driverFirst);
     }
     await db.ref().update(updates);
-    await Promise.all(invitees.map((r) => alertRequest(me, r)));
+    await Promise.all([...invitees.map((r) => alertRequest(me, r)), ...granted.map(([r]) => alertShareBack(me, r))]);
     return { sessionId: session.id, results };
+  }
+
+  /**
+   * Someone opened Convoy: ask the phones of the people sharing with them, right now, for a fresh
+   * position. Nobody has to touch those phones. Only a running share is asked, only its own
+   * publishing phone, and the phone answers the usual way (publish), so this shows nobody anything
+   * they couldn't already see. People whose position is current aren't disturbed.
+   */
+  async function refreshPeople(uid) {
+    const { acct: me } = await accountOf(uid);
+    if (!wake) return { asked: 0 };
+    await rateLimit(uid, "refresh");
+    const t = now();
+    const incoming = (await val(`incoming/${me}`)) || {};
+    const owners = Object.keys(incoming).filter((o) => incoming[o] && incoming[o].state === "active" && incoming[o].expiresAt > t);
+    const asked = await Promise.all(owners.map(async (owner) => {
+      try {
+        const [feed, grant, session, blocked] = await Promise.all([
+          val(`feeds/${me}/${owner}`), val(`grants/${owner}/${me}`), val(`sessions/${owner}`), isBlocked(me, owner),
+        ]);
+        if (blocked || !session || !grant || grant.state !== "active" || grant.expiresAt <= t) return false;
+        if (feed && t - feed.ts < LIMITS.staleMs) return false;
+        const addresses = Object.keys((await val(`wakeTokens/${session.publisher}`)) || {});
+        if (!addresses.length) return false;
+        const turn = await db.ref(`wakes/${owner}`).transaction((cur) => (cur && t - cur < LIMITS.wakeEveryMs ? undefined : t));
+        if (!turn.committed) return false;
+        const gone = (await wake(addresses, { type: "locate" })) || [];
+        const updates = {};
+        for (const a of addresses) if (gone.includes(a)) updates[`wakeTokens/${session.publisher}/${a}`] = null;
+        if (Object.keys(updates).length) await db.ref().update(updates);
+        return addresses.length > gone.length;
+      } catch (e) { console.error("phone not asked", e); return false; }
+    }));
+    return { asked: asked.filter(Boolean).length };
   }
 
   /** The viewer accepts a share invite: from now on they see the sharer, one direction only. */
@@ -1061,8 +1123,10 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
         if (s && t - s.endedAt >= LIMITS.endedSessionKeepMs) updates[`endedSessions/${acct}/${id}`] = null;
       }
     }
-    for (const [to, byFrom] of Object.entries((await val("requestAlerts")) || {})) {
-      for (const [from, at] of Object.entries(byFrom || {})) if (t - at >= LIMITS.requestAlertMs) updates[`requestAlerts/${to}/${from}`] = null;
+    for (const log of ["requestAlerts", "shareAlerts"]) {
+      for (const [to, byFrom] of Object.entries((await val(log)) || {})) {
+        for (const [from, at] of Object.entries(byFrom || {})) if (t - at >= LIMITS.requestAlertMs) updates[`${log}/${to}/${from}`] = null;
+      }
     }
     if (Object.keys(updates).length) await db.ref().update(updates);
     for (const owner of touched) {
@@ -1075,7 +1139,7 @@ function makeCore({ db, now = () => Date.now(), newId, randomCode, forgetPhone, 
   }
 
   return {
-    checkHandle, createAccount, searchHandle, follow, unfollow, startShare, stopShare, onPublish, sweep,
+    checkHandle, createAccount, searchHandle, follow, unfollow, refreshPeople, startShare, stopShare, onPublish, sweep,
     extendShare, acceptInvite, declineInvite, block, unblock, report, setName, setColor, removeFollower, endSession, accountOf,
     onProfile, backfillSearch, searchTokens, onShareRequest, startSecure, completeSecure, findNames, myOtherNames, reclaimName, startCarSignIn, pickCarName, signOut, deleteAccount, releaseAccount, releaseUnsecured,
   };
