@@ -93,6 +93,65 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(ConvoyStore.shouldSend(fix(42.001, 1010, acc: 60), after: a), "much worse fix")
     }
 
+    private func fix(_ meters: Double, _ t: TimeInterval, acc: Double = 5) -> CLLocation {
+        CLLocation(coordinate: .init(latitude: 42 + meters / 111_195, longitude: -83), altitude: 0, horizontalAccuracy: acc,
+                   verticalAccuracy: 1, timestamp: Date(timeIntervalSince1970: t))
+    }
+
+    func testAPhoneRestsAfterFiveMinutesInOnePlace() {
+        func at(_ t: TimeInterval) -> Date { Date(timeIntervalSince1970: t) }
+        var s = Stillness()
+        s.hear(fix(0, 1000))
+        s.hear(fix(200, 1100))
+        s.hear(fix(200, 1390))
+        XCTAssertFalse(s.parked, "moved less than five minutes ago")
+        s.hear(fix(230, 1400))
+        XCTAssertTrue(s.parked, "wandering in one place")
+
+        XCTAssertEqual(s.here(at(1900))?.timestamp, at(1900), "still there, as of now")
+        XCTAssertEqual(s.here(at(1900))!.distance(from: fix(200, 0)), 0, accuracy: 1, "at the place, not the wandering")
+        XCTAssertNil(s.here(at(2100)), "ten minutes of silence: not claimed")
+
+        s.hear(fix(700, 2000, acc: 800))
+        XCTAssertTrue(s.parked, "a cell tower's guess isn't a move")
+        s.hear(fix(280, 2010))
+        XCTAssertTrue(s.parked, "across the parking lot")
+        s.hear(fix(500, 2020, acc: 100))
+        XCTAssertFalse(s.parked, "drove off, seen by Wi-Fi")
+        s.hear(fix(500, 2030))
+        XCTAssertFalse(s.parked, "and five minutes start over")
+        XCTAssertNil(s.here(at(2100)), "a moving phone's old place isn't sent as new")
+    }
+
+    func testDrivingNeverRests() {
+        var s = Stillness()
+        for t in stride(from: 0.0, through: 1800, by: 10) {
+            s.hear(fix(t * 13, 1000 + t))
+            XCTAssertFalse(s.parked)
+        }
+    }
+
+    func testWhenGPSIsOn() {
+        func acc(_ sharing: Bool, _ onScreen: Bool, _ parked: Bool, _ quiet: TimeInterval, _ liveQuiet: TimeInterval) -> Double {
+            LocationService.accuracy(sharing: sharing, onScreen: onScreen, parked: parked, quiet: quiet, liveQuiet: liveQuiet)
+        }
+        let best = kCLLocationAccuracyBest, rough = kCLLocationAccuracyHundredMeters
+        XCTAssertEqual(acc(true, true, true, 0, 0), best, "looking at the map")
+        XCTAssertEqual(acc(true, false, true, 500, .infinity), rough, "parked")
+        XCTAssertEqual(acc(true, false, true, 700, .infinity), best, "parked and silent: check")
+        XCTAssertEqual(acc(true, false, false, 1, 1), rough, "moving: live updates have it")
+        XCTAssertEqual(acc(true, false, false, 1, 60), best, "moving and live updates stopped: take over")
+        XCTAssertEqual(acc(true, false, false, .infinity, .infinity), best, "a share just started")
+    }
+
+    func testARoughPositionDoesNotReplaceARecentPreciseOne() {
+        let last = fix(0, 1000)
+        XCTAssertFalse(LocationService.worthReporting(fix(80, 1010, acc: 100), after: last))
+        XCTAssertTrue(LocationService.worthReporting(fix(80, 1040, acc: 100), after: last), "nothing better came")
+        XCTAssertTrue(LocationService.worthReporting(fix(80, 1010, acc: 20), after: last))
+        XCTAssertTrue(LocationService.worthReporting(fix(80, 1010, acc: 100), after: nil))
+    }
+
     func testServerAnswersInPlainWords() {
         let name = { (a: String) in ["s": "Sarah", "d": "Dad", "m": "Mia"][a] ?? a }
         func say(_ a: ShareAnswer) -> String { Reason.answer(a, name: name) }

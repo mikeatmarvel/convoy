@@ -318,12 +318,7 @@ final class ConvoyStore {
         guard !started else { return }
         started = true
         watchConnection()
-        ticker = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                self?.tick()
-            }
-        }
+        startTicking()
         Task { [weak self] in
             guard let self else { return }
             let id = await self.signInWithRetry()
@@ -351,6 +346,23 @@ final class ConvoyStore {
     func serverNow() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) + serverOffsetMs }
 
     private func tick() { now = serverNow() }
+
+    /// A screen shows Convoy (iPhone or CarPlay). Ages on a screen nobody sees don't need the time.
+    var onScreen = true {
+        didSet { if started, onScreen != oldValue { startTicking() } }
+    }
+
+    private func startTicking() {
+        ticker?.cancel()
+        tick()
+        let every: Duration = onScreen ? .seconds(5) : .seconds(60)
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: every)
+                if !Task.isCancelled { self?.tick() }
+            }
+        }
+    }
 
     private func signInWithRetry() async -> String {
         var wait = 2.0
@@ -693,6 +705,9 @@ final class ConvoyStore {
     nonisolated static let minInterval: TimeInterval = 2
     nonisolated static let minDistance: CLLocationDistance = 10
     nonisolated static let heartbeat: TimeInterval = 60
+
+    /// Seconds since a position was last sent.
+    var sinceSent: TimeInterval { lastSent.map { -$0.timestamp.timeIntervalSinceNow } ?? .infinity }
 
     /// A new fix from Core Location. Leaves the phone only while sharing and publishing.
     func report(fix: CLLocation) {

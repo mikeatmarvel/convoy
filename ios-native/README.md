@@ -146,6 +146,13 @@ asks for "Always", which lets iOS bring sharing back if it closed the app or the
 Nothing runs in the background when you aren't sharing. Sharing stays on until it's stopped, so
 without "Always" a closed app sends nothing and people see your last position get older.
 
+**Battery.** While sharing in the background, precise positions come from `CLLocationUpdate.liveUpdates`,
+which iOS rests when the phone lies still. The location manager only keeps Convoy running, at 100 m
+(Wi-Fi and cell towers). After five minutes within 50 m the phone rests: GPS stays off, and the last
+position is confirmed about every 90 seconds, so people still see it as live. Leaving by more than 100 m
+turns precise positions back on. Compare builds on a real iPhone: Settings > Battery > Convoy, over a
+day of sharing.
+
 **Notifications.** One kind: someone wants to connect. Onboarding asks last, and People and Settings
 offer it to anyone who wasn't asked. `RequestAlerts` registers with Firebase Messaging by installation
 ID and saves it in `fcmTokens/{uid}`; `alertRequest` in `core.js` sends, at most once per person in 30
