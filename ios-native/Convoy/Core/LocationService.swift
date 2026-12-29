@@ -126,8 +126,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated static func accuracy(sharing: Bool, onScreen: Bool, parked: Bool, quiet: TimeInterval, liveQuiet: TimeInterval) -> CLLocationAccuracy {
         guard sharing else { return kCLLocationAccuracyNearestTenMeters }
         if onScreen { return kCLLocationAccuracyBest }
-        let silent = parked ? quiet > Stillness.trust : liveQuiet > 45
-        return silent ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+        // Silent for long: a minute of GPS now and then, never GPS until something comes.
+        if quiet.isFinite, quiet > Stillness.checkAfter {
+            return quiet.truncatingRemainder(dividingBy: Stillness.checkAfter) < 60 ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+        }
+        return !parked && liveQuiet > 45 ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
     }
 
     private static func age(_ d: Date?) -> TimeInterval { d.map { -$0.timeIntervalSinceNow } ?? .infinity }
@@ -167,6 +170,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private func beat() {
         guard store.isPublisher, allowed else { return }
         apply()
+        // iOS can stop reporting a phone that lies perfectly still. Starting over makes it say where that is,
+        // which is also how the phone gets to rest.
+        if updating, Self.age(stillness.heard) > 45, manager.desiredAccuracy == kCLLocationAccuracyBest {
+            manager.stopUpdatingLocation()
+            manager.startUpdatingLocation()
+        }
         if store.sinceSent > 75 { sayStillHere() }
     }
 
@@ -229,8 +238,9 @@ struct Stillness: Equatable {
     static let settleAfter: TimeInterval = 5 * 60
     static let radius: CLLocationDistance = 50
     static let leave: CLLocationDistance = 100
-    /// How long a parked phone's place holds with nothing heard. After that it's checked with GPS.
+    /// How long a parked phone's place holds with nothing heard, and when it's checked with GPS before that.
     static let trust: TimeInterval = 10 * 60
+    static let checkAfter: TimeInterval = 8 * 60
 
     mutating func hear(_ fix: CLLocation) {
         guard fix.horizontalAccuracy >= 0, fix.timestamp >= heard ?? .distantPast else { return }

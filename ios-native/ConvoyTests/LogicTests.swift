@@ -137,8 +137,11 @@ final class LogicTests: XCTestCase {
         }
         let best = kCLLocationAccuracyBest, rough = kCLLocationAccuracyHundredMeters
         XCTAssertEqual(acc(true, true, true, 0, 0), best, "looking at the map")
-        XCTAssertEqual(acc(true, false, true, 500, .infinity), rough, "parked")
-        XCTAssertEqual(acc(true, false, true, 700, .infinity), best, "parked and silent: check")
+        XCTAssertEqual(acc(true, false, true, 300, .infinity), rough, "parked")
+        XCTAssertEqual(acc(true, false, true, 490, .infinity), best, "parked and silent: check")
+        XCTAssertEqual(acc(true, false, true, 600, .infinity), rough, "but only for a minute")
+        XCTAssertEqual(acc(true, false, true, 970, .infinity), best, "and again later")
+        XCTAssertEqual(acc(true, false, false, 600, 600), rough, "silent before it ever rested: the same")
         XCTAssertEqual(acc(true, false, false, 1, 1), rough, "moving: live updates have it")
         XCTAssertEqual(acc(true, false, false, 1, 60), best, "moving and live updates stopped: take over")
         XCTAssertEqual(acc(true, false, false, .infinity, .infinity), best, "a share just started")
