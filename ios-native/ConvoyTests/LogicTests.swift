@@ -91,6 +91,12 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(ConvoyStore.shouldSend(fix(42.00001, 1030), after: a), "parked: quiet")
         XCTAssertTrue(ConvoyStore.shouldSend(fix(42, 1060), after: a), "parked: heartbeat")
         XCTAssertFalse(ConvoyStore.shouldSend(fix(42.001, 1010, acc: 60), after: a), "much worse fix")
+
+        // 0.0002 degrees is about 22 m.
+        XCTAssertTrue(ConvoyStore.shouldSend(fix(42.0002, 1015), after: a), "walking, Convoy open")
+        XCTAssertFalse(ConvoyStore.shouldSend(fix(42.0002, 1015), after: a, onScreen: false), "walking, phone put away: wait")
+        XCTAssertTrue(ConvoyStore.shouldSend(fix(42.0003, 1021), after: a, onScreen: false), "every 20 seconds")
+        XCTAssertTrue(ConvoyStore.shouldSend(fix(42.0003, 1002), after: a, onScreen: false), "driving: as it happens")
     }
 
     private func fix(_ meters: Double, _ t: TimeInterval, acc: Double = 5) -> CLLocation {
