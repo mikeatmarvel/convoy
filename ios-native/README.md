@@ -150,7 +150,8 @@ without "Always" a closed app sends nothing and people see your last position ge
 which iOS rests when the phone lies still. The location manager only keeps Convoy running, at 100 m
 (Wi-Fi and cell towers). After five minutes within 50 m the phone rests: GPS stays off, and the last
 position is confirmed about every 90 seconds, so people still see it as live. Leaving by more than 100 m
-turns precise positions back on. Compare builds on a real iPhone: Settings > Battery > Convoy, over a
+turns precise positions back on. With no screen showing Convoy, other people's positions aren't fetched
+(`watchFeeds`), the map isn't redrawn, and someone on foot sends every 20 seconds. Compare builds on a real iPhone: Settings > Battery > Convoy, over a
 day of sharing.
 
 **Notifications.** One kind: someone wants to connect. Onboarding asks last, and People and Settings

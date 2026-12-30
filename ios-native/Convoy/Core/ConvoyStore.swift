@@ -57,7 +57,10 @@ final class ConvoyStore {
     func say(_ text: String, error: Bool = false) { notice = Notice(text: text, isError: error) }
 
     private(set) var connection: Connection = .online
+    /// Where this phone is, for a screen. Stands still while no screen shows Convoy, so a locked phone
+    /// doesn't redraw its map every second; `latestFix` is always current.
     private(set) var localFix: CLLocation?
+    @ObservationIgnored private(set) var latestFix: CLLocation?
     /// The server's time, refreshed every few seconds so ages, countdowns and expiry stay honest.
     private(set) var now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
 
@@ -297,6 +300,8 @@ final class ConvoyStore {
     private var rootSubs: [() -> Void] = []
     private var accountSubs: [() -> Void] = []
     private var profileSubs: [String: () -> Void] = [:]
+    /// Other people's positions. Only while a screen shows them: someone driving sends one every 2 seconds.
+    private var feedSub: (() -> Void)?
     private var activeDriver: String?
     private var driversValue: [String: Any] = [:]
     private var lastSent: CLLocation?
@@ -349,7 +354,25 @@ final class ConvoyStore {
 
     /// A screen shows Convoy (iPhone or CarPlay). Ages on a screen nobody sees don't need the time.
     var onScreen = true {
-        didSet { if started, onScreen != oldValue { startTicking() } }
+        didSet {
+            guard onScreen != oldValue else { return }
+            if onScreen { localFix = latestFix }
+            if started { startTicking() }
+            watchFeeds()
+        }
+    }
+
+    /// Off screen the last positions stay, getting older, until a screen comes back and they're fetched anew.
+    private func watchFeeds() {
+        guard onScreen, let acct = account.acct else { feedSub?(); feedSub = nil; return }
+        guard feedSub == nil else { return }
+        feedSub = {} // a cached value can answer before listen() returns
+        feedSub = listen("feeds/\(acct)") { [weak self] v in
+            guard let self else { return }
+            self.tick()
+            self.sharedRaw = (v as? [String: Any] ?? [:]).reduce(into: [:]) { $0[$1.key] = SharedPosition(owner: $1.key, $1.value) }
+            self.watchProfiles()
+        }
     }
 
     private func startTicking() {
@@ -381,6 +404,8 @@ final class ConvoyStore {
     private func onAccount(_ acct: String?) {
         accountSubs.forEach { $0() }
         accountSubs = []
+        feedSub?()
+        feedSub = nil
         profileSubs.values.forEach { $0() }
         profileSubs = [:]
         profile = nil; security = nil; myOtherNames = []; myName = MyName(); driversValue = [:]; activeDriver = nil
@@ -445,16 +470,11 @@ final class ConvoyStore {
                 guard self.session?.id != before?.id else { return }
                 self.lastSent = nil
                 // A share just started from this phone: send where it is now rather than waiting.
-                if self.isPublisher, let fix = self.localFix { self.publish(fix) }
+                if self.isPublisher, let fix = self.latestFix { self.publish(fix) }
             },
             listen("shareResults/\(acct)") { [weak self] in self?.onShareResult($0) },
-            listen("feeds/\(acct)") { [weak self] v in
-                guard let self else { return }
-                self.tick()
-                self.sharedRaw = (v as? [String: Any] ?? [:]).reduce(into: [:]) { $0[$1.key] = SharedPosition(owner: $1.key, $1.value) }
-                self.watchProfiles()
-            },
         ]
+        watchFeeds()
     }
 
     /// A server without this answers with an error; search then just shows them, as before.
@@ -705,6 +725,9 @@ final class ConvoyStore {
     nonisolated static let minInterval: TimeInterval = 2
     nonisolated static let minDistance: CLLocationDistance = 10
     nonisolated static let heartbeat: TimeInterval = 60
+    /// On foot with the phone put away: sending every few steps would keep its radio on for the whole walk.
+    nonisolated static let walkingInterval: TimeInterval = 20
+    nonisolated static let walkingSpeed: CLLocationSpeed = 3
 
     /// Seconds since a position was last sent.
     var sinceSent: TimeInterval { lastSent.map { -$0.timestamp.timeIntervalSinceNow } ?? .infinity }
@@ -712,19 +735,23 @@ final class ConvoyStore {
     /// A new fix from Core Location. Leaves the phone only while sharing and publishing.
     func report(fix: CLLocation) {
         guard fix.horizontalAccuracy >= 0 else { return }
-        localFix = fix
+        latestFix = fix
+        if onScreen { localFix = fix }
         guard isPublisher, pending?.action != .stop else { lastSent = nil; return }
-        if Self.shouldSend(fix, after: lastSent) { publish(fix) }
+        if Self.shouldSend(fix, after: lastSent, onScreen: onScreen) { publish(fix) }
     }
 
     /// Real time while driving, quiet while parked. The heartbeat keeps a parked phone
     /// from looking offline to the people it shares with.
-    nonisolated static func shouldSend(_ fix: CLLocation, after prev: CLLocation?) -> Bool {
+    nonisolated static func shouldSend(_ fix: CLLocation, after prev: CLLocation?, onScreen: Bool = true) -> Bool {
         guard let prev else { return true }
         let elapsed = fix.timestamp.timeIntervalSince(prev.timestamp)
         if elapsed >= heartbeat { return true }
         if fix.horizontalAccuracy > prev.horizontalAccuracy * 3 { return false } // much worse fix: wait
-        return elapsed >= minInterval && fix.distance(from: prev) >= minDistance
+        let distance = fix.distance(from: prev)
+        guard elapsed >= minInterval, distance >= minDistance else { return false }
+        let speed = fix.speed >= 0 ? fix.speed : distance / elapsed
+        return onScreen || speed >= walkingSpeed || elapsed >= walkingInterval
     }
 
     private func publish(_ fix: CLLocation) {

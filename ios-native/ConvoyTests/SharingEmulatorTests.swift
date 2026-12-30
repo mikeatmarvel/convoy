@@ -119,6 +119,35 @@ final class SharingEmulatorTests: XCTestCase {
         XCTAssertTrue(bea.shared.isEmpty, "nothing leaves the phone after Stop")
     }
 
+    /// A locked phone that shares keeps its connection, but people driving don't wake it every 2 seconds.
+    func testOtherPeoplesPositionsWaitForAScreen() async throws {
+        let al = try await phone("Al"), bea = try await phone("Bea")
+        let (a, b) = (al.account.acct!, bea.account.acct!)
+        try await connect(al, bea)
+        al.report(fix: fix(42.33, -83.05))
+        try await al.startShare([b])
+        try await bea.startShare([a])
+        try await wait("Bea sees Al") { bea.shared.first?.lat == 42.33 }
+
+        bea.onScreen = false
+        try await Task.sleep(for: .seconds(2.1))
+        al.report(fix: fix(42.36, -83.05))
+        bea.report(fix: fix(42.50, -83.05))
+        try await wait("Bea still sends hers") { al.shared.first?.lat == 42.50 }
+        try await wait("the server has Al's move") { al.acceptedAt != nil }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(bea.shared.first?.lat, 42.33, "nothing arrives with no screen")
+        XCTAssertNil(bea.localFix, "nor is Bea's own map redrawn")
+
+        bea.onScreen = true
+        XCTAssertEqual(bea.localFix?.coordinate.latitude, 42.50)
+        try await wait("the move is there when Bea looks") { bea.shared.first?.lat == 42.36 }
+        bea.onScreen = false
+        try await al.stopShare()
+        bea.onScreen = true
+        try await wait("so is Al's stop") { bea.shared.isEmpty }
+    }
+
     /// Siri's own reader, which asks the server each time.
     func testSiriSeesOnlyWhoIsSharingNow() async throws {
         let al = try await phone("Al"), bea = try await phone("Bea"), cy = try await phone("Cy")

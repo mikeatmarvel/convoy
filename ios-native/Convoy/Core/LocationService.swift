@@ -54,7 +54,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         apply() // at launch: a share this phone was running carries on at once
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(30), tolerance: .seconds(3)) // iOS can join it with other work
                 self?.beat()
             }
         }
@@ -155,7 +155,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let before = resting
         stillness.hear(fix)
         // Resting, only the beat sends: indoors a position wanders by itself.
-        if !resting, Self.worthReporting(fix, after: store.localFix) { store.report(fix: fix) }
+        if !resting, Self.worthReporting(fix, after: store.latestFix) { store.report(fix: fix) }
         if resting != before { apply() }
     }
 
